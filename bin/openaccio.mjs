@@ -62,9 +62,30 @@ function findKey(workspace) {
   return null;
 }
 
-function runDsh(taskArgs, workspace, dataDir) {
+// Windows 上 dsh 是 dsh.cmd：用 shell 解析 PATHEXT；任务文本改走 stdin，绕开 cmd 引号问题。
+function runDsh(flags, task, workspace, dataDir) {
   const env = { ...process.env, OPENACCIO_DATA_DIR: dataDir };
-  return spawnSync("dsh", ["--profile", profileName, ...taskArgs], { cwd: workspace, env, stdio: "inherit" });
+  const options = { cwd: workspace, env, shell: process.platform === "win32", stdio: ["pipe", "inherit", "inherit"] };
+  if (typeof task === "string" && task.trim() !== "") options.input = `${task}\n`;
+  else options.stdio = "inherit";
+  return spawnSync("dsh", ["--profile", profileName, ...flags], options);
+}
+
+const VALUE_FLAGS = new Set(["--session-id", "--permission-mode", "--approval-policy", "--add-dir"]);
+function splitRunArgs(tokens) {
+  const flags = [];
+  const words = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i];
+    if (token === "--") { words.push(...tokens.slice(i + 1)); break; }
+    if (token.startsWith("-") && token !== "-") {
+      if (VALUE_FLAGS.has(token) && i + 1 < tokens.length) { flags.push(token, tokens[i + 1]); i += 1; }
+      else flags.push(token);
+    } else {
+      words.push(token);
+    }
+  }
+  return { flags, task: words.join(" ") };
 }
 
 const parsed = parse(process.argv.slice(2));
@@ -98,8 +119,8 @@ if (command === "init") {
   console.log(`  示例技能：${path.join(dataDir, "skills", "merchant-daily-brief", "SKILL.md")}`);
   if (profileDir !== "") console.log(`  DSH profile：${profileDir}`);
   console.log("");
-  console.log("下一步：");
-  console.log("  export DEEPSEEK_API_KEY=sk-...");
+  console.log(process.platform === "win32" ? "下一步（PowerShell）：" : "下一步：");
+  console.log(process.platform === "win32" ? "  $env:DEEPSEEK_API_KEY = \"sk-...\"" : "  export DEEPSEEK_API_KEY=sk-...");
   console.log(`  openaccio run --dir "${workspace}" "读取我的业务档案并给出一条选品建议"`);
   console.log("或离线自检：");
   console.log("  openaccio demo --dir \".\"");
@@ -144,7 +165,8 @@ if (command === "run") {
     process.exit(1);
   }
   fs.mkdirSync(workspace, { recursive: true });
-  const result = runDsh(rest, workspace, dataDir);
+  const { flags, task } = splitRunArgs(rest);
+  const result = runDsh(flags, task, workspace, dataDir);
   if (result.error) {
     console.error(`无法启动 dsh：${result.error.message}`);
     process.exit(1);
@@ -165,7 +187,8 @@ if (command === "tick") {
     const updated = store.runAutomation(automation.id);
     console.log(`- ${updated.name}（${updated.id}）：${updated.instruction}`);
     if (execute) {
-      const result = runDsh([...taskArgs, updated.instruction], workspace, dataDir);
+      const { flags } = splitRunArgs(taskArgs);
+      const result = runDsh(flags, updated.instruction, workspace, dataDir);
       if (result.error || result.status !== 0) failed += 1;
     }
   }
@@ -177,7 +200,7 @@ if (command === "doctor") {
   const checks = [];
   const add = (ok, label, detail) => checks.push({ ok, label, detail });
   add(Number(process.versions.node.split(".")[0]) >= 20, "Node >= 20.11", process.versions.node);
-  const dsh = spawnSync("dsh", ["--version"], { encoding: "utf8" });
+  const dsh = spawnSync("dsh", ["--version"], { encoding: "utf8", shell: process.platform === "win32" });
   add(dsh.status === 0, "dsh 可用", dsh.status === 0 ? dsh.stdout.trim() : (dsh.error?.message ?? "未找到 dsh"));
   const profileDir = path.join(dshHome(), "profiles", profileName);
   add(fs.existsSync(path.join(profileDir, "package.json")), "DSH profile", profileDir);

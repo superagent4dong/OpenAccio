@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const repoDir = path.resolve(here, "..");
@@ -33,7 +33,7 @@ export function ensureProfile() {
   }
   pkg.name = pkg.name || "dsh-profile-openaccio";
   pkg.private = true;
-  pkg.dependencies = { ...(pkg.dependencies ?? {}), openaccio: `file:${repoDir}` };
+  pkg.dependencies = { ...(pkg.dependencies ?? {}), openaccio: pathToFileURL(repoDir).href };
   pkg.dsh = pkg.dsh ?? {};
   pkg.dsh.profile = pkg.dsh.profile ?? {};
   const bundles = Array.isArray(pkg.dsh.profile.bundles) ? pkg.dsh.profile.bundles : [];
@@ -46,24 +46,31 @@ export function ensureProfile() {
   const patchPath = path.join(profileDir, "cordis.patch.yml");
   if (!fs.existsSync(patchPath)) fs.writeFileSync(patchPath, "[]\n", "utf8");
 
+  // Windows 用 junction：无需管理员 / 开发者模式；其它平台用目录软链。
+  const linkType = process.platform === "win32" ? "junction" : "dir";
+  const real = (value) => {
+    try { return fs.realpathSync(value); } catch { return path.resolve(value); }
+  };
+  const same = (a, b) => (process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b);
+  const target = real(repoDir);
   const link = path.join(modulesDir, "openaccio");
   let linked = false;
   try {
     const stat = fs.lstatSync(link);
     if (stat.isSymbolicLink()) {
-      if (fs.realpathSync(link) !== repoDir) {
+      if (!same(real(link), target)) {
         fs.unlinkSync(link);
-        fs.symlinkSync(repoDir, link, "dir");
+        fs.symlinkSync(repoDir, link, linkType);
       }
       linked = true;
     } else {
       linked = stat.isDirectory();
     }
   } catch {
-    fs.symlinkSync(repoDir, link, "dir");
+    fs.symlinkSync(repoDir, link, linkType);
     linked = true;
   }
-  if (!linked) fs.symlinkSync(repoDir, link, "dir");
+  if (!linked) fs.symlinkSync(repoDir, link, linkType);
   return profileDir;
 }
 

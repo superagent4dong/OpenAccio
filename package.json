@@ -1,7 +1,7 @@
 {
   "name": "openaccio",
   "version": "0.1.0",
-  "description": "OpenAccio — an open-source, DeepSeek Harness-based AI business team for e-commerce sellers (Accio Work reimplementation).",
+  "description": "OpenAccio — an open-source, Windows-only, DeepSeek Harness-based AI business team for e-commerce sellers (Accio Work reimplementation).",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",
@@ -48,6 +48,7 @@
     "accio",
     "openaccio",
     "ecommerce",
-    "agents"
+    "agents",
+    "windows"
   ]
 }

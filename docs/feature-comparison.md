@@ -2,9 +2,11 @@
 
 状态：✅ 已实现（可跑通） · 🟡 部分实现（有替代/简化） · ⬜ 未实现。
 
+> 平台口径：OpenAccio 只针对 **Windows 10/11 x64** 开发；Linux/macOS 不列入支持范围。
+
 | # | 模块 / 能力 | accio work（v0.44.2） | OpenAccio | 状态 | 差异说明 |
 |---|---|---|---|---|---|
-| 1 | 运行时/桌面 | Electron（Win x64 / macOS arm64+x64） | Node ≥20.11 + DSH（headless CLI / Web GUI） | ✅ | 不做 Electron；Linux 可直接运行 |
+| 1 | 运行时/桌面 | Electron（Win x64 / macOS arm64+x64） | Node ≥20.11 + DSH（**仅 Windows 10/11 x64**；headless CLI / Web GUI） | ✅ | 不做 Electron；开源版只面向 Windows |
 | 2 | 账号/登录 | 阿里 OAuth、多账号切换、配额/计费 | 环境变量 `DEEPSEEK_API_KEY`（DSH provider） | 🟡 | 无账号体系、配额与计费 |
 | 3 | 模型切换 | 每 Agent 可选 Gemini/GPT-4o/Claude/Qwen 等（云端目录） | DSH 已配置的模型路由（DeepSeek / 兼容 provider） | 🟡 | 无云端模型目录与每 Agent 模型 UI |
 | 4 | 对话/会话 | 桌面聊天、搜索、跨设备观察、消息云同步 | DSH 会话（JSONL）+ headless/Web | 🟡 | 无跨设备/云同步 |

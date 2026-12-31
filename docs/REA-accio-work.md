@@ -123,7 +123,7 @@ Accio Work 是一个 **Electron 桌面外壳 + 本地 Agent 网关（utilityProc
 
 | 层 | 现状 | 可否替换 | OpenAccio 的选择 |
 |---|---|---|---|
-| 桌面壳 | Electron + React | 可替换：DSH Web/headless 亦可 | 复用 DSH headless + Web（不做 Electron） |
+| 桌面壳 | Electron + React | 可替换：DSH Web/headless 亦可 | 复用 DSH headless + Web（不做 Electron；OpenAccio 目标平台为 Windows） |
 | 本地 IPC/网关 | Hono 风格 HTTP/WS + utilityProcess | 可替换 | 复用 DSH 的插件/工具注册表与 CLI；无自建 HTTP 网关（Web 模式用 DSH 自带） |
 | LLM 接入 | 阿里 Phoenix ADK `/api/adk/llm`，云端模型目录 | 可替换 | 复用 DSH 的 DeepSeek/OpenAI 兼容 provider（API Key 配置） |
 | 账号鉴权 | 阿里 OAuth/多账号/配额 | 可替换 | DSH/环境变量 API Key；无配额计费 |
