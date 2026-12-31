@@ -33,6 +33,33 @@ OpenAccio 复刻了 accio work 的产品骨架——多 Agent 团队、技能、
 - 一个 DeepSeek API Key（用于 `openaccio run`；离线测试不需要）
 - 需要 `git`（`git --version` 确认）
 
+## 从 Release 安装（Windows，推荐）
+
+1. 到 [Releases](../../releases) 下载 `OpenAccio-0.1.0-windows.zip` 并解压。
+2. 在解压目录打开 PowerShell，执行：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+可选参数：
+
+- `-InstallDir D:\OpenAccio`：安装目录（默认 `%LOCALAPPDATA%\OpenAccio`）
+- `-Workspace D:\OpenAccio\demo-workspace`：工作区目录（默认 `<安装目录>\demo-workspace`）
+- `-SkipDshInstall`：已手动装好 `dsh` 时跳过自动安装
+- `-SkipTest`：跳过 `npm test` 自检
+
+安装脚本会：检查 Node.js（≥20.11）→ 检查/安装 `@deepseek-ai/dsh@0.4.0-rc.1` → 复制文件到安装目录 → 运行 `npm test` → 执行 `openaccio init` → 把安装目录加入用户 PATH。
+
+3. **新开一个 PowerShell 窗口**，然后：
+
+```powershell
+$env:DEEPSEEK_API_KEY = "sk-..."
+openaccio run --dir "$env:LOCALAPPDATA\OpenAccio\demo-workspace" "先读取我的业务档案，登记一个 Shopify 店铺，并创建一条负责人为 ops 的任务"
+```
+
+> 不需要管理员权限；不需要 WSL。若 PowerShell 拦截 `npm.ps1`，用 `npm.cmd`。
+
 ## 快速开始（PowerShell，克隆后照做即可）
 
 ```powershell
