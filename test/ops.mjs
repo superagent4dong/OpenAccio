@@ -24,4 +24,28 @@ assert.ok(fs.existsSync(report.path));
 assert.ok(report.content.includes("店铺日报"));
 ops.appendAudit(workspace, "test.action", { productId: "P1" });
 assert.equal(ops.auditTail(workspace, 5)[0].action, "test.action");
+
+// 失败归类与重试
+const failing = ops.enqueue(workspace, { draftId: draft.id, action: "publish" });
+ops.updateQueueItem(workspace, failing.id, { status: "running", attempts: 1 });
+const retrying = ops.recordQueueFailure(workspace, failing.id, new Error("InvalidAccessToken: token expired"));
+assert.equal(retrying.status, "retrying");
+assert.equal(retrying.failureKind, "auth");
+assert.ok(retrying.nextRetryAt);
+assert.ok(retrying.userMessage.includes("授权"));
+ops.updateQueueItem(workspace, failing.id, { status: "running", attempts: 3 });
+const failed = ops.recordQueueFailure(workspace, failing.id, new Error("MissingParameter: language"));
+assert.equal(failed.status, "failed");
+assert.equal(failed.failureKind, "validation");
+assert.equal(failed.nextRetryAt, "");
+const failedDash = ops.dashboard(workspace);
+assert.equal(failedDash.queueFailed, 1);
+assert.equal(failedDash.failureSummary.find((x) => x.kind === "validation").count, 1);
+const retried = ops.retryQueueItem(workspace, failing.id);
+assert.equal(retried.status, "pending");
+assert.equal(retried.attempts, 0);
+assert.equal(ops.loadQueue(workspace).find((x) => x.id === failing.id).failureKind, "");
+assert.equal(ops.classifyError(new Error("HTTP 503 timeout")), "network");
+assert.equal(ops.classifyError(new Error("MissingParameter: code")), "validation");
+assert.equal(ops.classifyError(new Error("forbidden")), "permission");
 console.log("ops tests passed");

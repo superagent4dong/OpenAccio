@@ -22,13 +22,18 @@ OpenAccio 复刻了 accio work 的产品骨架——多 Agent 团队、技能、
 | 文档 | 内容 |
 |---|---|
 | [docs/alibaba-open-platform.md](docs/alibaba-open-platform.md) | 阿里国际站（ICBU）开放平台接入：应用创建、OAuth、数据读取、图片上传与商品发布 |
+| [docs/REAL-ALIBABA-VALIDATION.md](docs/REAL-ALIBABA-VALIDATION.md) | 真实店铺验证：OAuth 修复、真实返回差异、草稿/订单证据（已脱敏） |
 | [docs/alibaba-backend-reach.md](docs/alibaba-backend-reach.md) | 原版 accio work 接入阿里国际站后台的方式（事实 / 推测 / 证据） |
 | [docs/UPSTREAM.md](docs/UPSTREAM.md) | 上游（DSH / accio work）版本发现、影响评估、验证与回滚 |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | 后续迭代路线图 |
 | [docs/feature-comparison.md](docs/feature-comparison.md) | 与 accio work 的功能对照、当前差异与未实现项 |
 | [docs/REA-accio-work.md](docs/REA-accio-work.md) | accio work v0.44.2 逆向分析 |
 | [docs/download-record.md](docs/download-record.md) | 下载来源、版本、哈希与运行环境 |
+| [docs/RELEASE-v0.5.0.md](docs/RELEASE-v0.5.0.md) | v0.5.0 发布说明（真实店铺链路 / Schema 表单 / 团队 / 市场 / 安装器） |
 | [docs/RELEASE-v0.4.0.md](docs/RELEASE-v0.4.0.md) | v0.4.0 发布说明（自动更新 / 资料库 / 运营闭环 / MCP UI 自动化） |
+| [docs/SECURITY-AUDIT.md](docs/SECURITY-AUDIT.md) | v0.5.0 安全审计（凭据、权限、更新、安装器风险） |
+| [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) | Windows/运行时/功能兼容性矩阵 |
+| [docs/WINDOWS-INSTALLER.md](docs/WINDOWS-INSTALLER.md) | NSIS 安装器、代码签名与自动更新说明 |
 | [docs/RELEASE-v0.3.0.md](docs/RELEASE-v0.3.0.md) | v0.3.0 发布说明（多会话并发 / MCP / 阿里国际站连接器） |
 | [docs/RELEASE-v0.2.0.md](docs/RELEASE-v0.2.0.md) | 桌面界面首个版本发布说明 |
 
@@ -42,8 +47,8 @@ OpenAccio 复刻了 accio work 的产品骨架——多 Agent 团队、技能、
 
 ## 下载桌面版（Windows，推荐）
 
-1. 到 [Releases](../../releases) 下载 **`OpenAccio-0.4.0-windows-x64.zip`**（约 184MB）并解压。
-2. 双击 **`OpenAccio.exe`**。
+1. 到 [Releases](../../releases) 下载 **`OpenAccio-0.5.0-windows-x64.zip`**（约 184MB）并解压；或下载 **`OpenAccio-Setup-0.5.0-x64.exe`** 安装器（未签名，SmartScreen 可能提示）。
+2. 双击 **`OpenAccio.exe`**（安装器会自动创建快捷方式）。
 3. 首次启动会出现设置页：填写 **DeepSeek API Key** → 确认工作目录 → 点击 **「一键安装运行时」**（需联网，下载 DSH 依赖约 800MB，通常 1-3 分钟）。
 4. 安装完成后即可在界面里派活；所有数据保存在工作目录的 `.openaccio/`。
 
@@ -51,13 +56,17 @@ OpenAccio 复刻了 accio work 的产品骨架——多 Agent 团队、技能、
 
 桌面版特性：
 
-- 左侧导航：新任务 / 专家 / 插件 / 自动任务 / 运营 / 设计 / 手机遥控电脑 / 采购 / 资料库 / 消息渠道 / 更多
+- 左侧导航：新任务 / 专家 / 插件 / 连接器 / 自动任务 / 运营 / 团队 / 设计 / 手机遥控电脑 / 采购 / 资料库 / 消息渠道 / 更多
 - **多会话并发**：每个会话独立 DSH 进程，可同时运行；侧栏显示运行中标记
 - **连接器页**：阿里国际站（OAuth 授权 / 加密 token / 自动刷新 / 只读数据 / 图片上传 / 草稿发布）与 MCP 配置（stdio / streamable-http）
 - 专家与专家团切换；历史会话；推荐标签与卡片；工具调用状态卡片
 - 自动任务列表（读取工作区 `automations.json`，可开关）
 - **资料库双向读写**：编辑交付物 / 技能，保存、冲突检测（revision）、覆盖保存与重载
-- **发布与运营**：类目 Schema 获取、草稿箱、人工确认后发布/更新、批量队列、审核状态同步、店铺看板与日报
+- **发布与运营**：类目 Schema 获取、字段表单（属性、价格阶梯、详情模块、可增删重复组）、草稿箱、草稿差异对比、人工确认后发布/更新、批量队列、失败聚合与重试、审核状态同步、店铺看板与日报
+- **真实店铺链路**：已用真实测试店铺验证 OAuth、token 刷新、商品/类目/Schema 读取、图片上传、草稿创建与回读、订单列表/详情（详见真实验证文档）
+- **团队**：多 Agent 名册、群聊、共享任务板（与 `accio_task_*` 共用任务文件）、长期记忆检索
+- **插件与市场**：技能安装/卸载、MCP 预设、平台连接器目录（Shopify 仅配置+测试；Amazon/eBay/TikTok/1688 仅配置占位）
+- **Windows 安装器**：NSIS 安装器（未签名）+ 便携 ZIP；自动更新带旧版备份与失败回滚
 - **桌面 UI 自动化 MCP**：连接器页一键安装 sbroenne Windows MCP，或添加 CursorTouch（需 uv），带连接测试与工具数显示
 - **自动更新**：启动/每 6 小时检查 GitHub Releases，提示下载（SHA-256 校验）与重启安装
 - **上游跟进**：每周自动检查 DSH npm 与 accio work 版本，生成 issue
@@ -172,7 +181,8 @@ schtasks /Create /SC MINUTE /MO 10 /TN "OpenAccio Tick" ^
 ```text
 OpenAccio/
 ├── bin/openaccio.mjs         # CLI（Windows PowerShell / cmd 可用）
-├── lib/{store,tools,index,demo,alibaba.cjs}  # 数据层、工具、DSH 插件、阿里 OpenAPI 客户端
+├── lib/{store,tools,index,demo,alibaba.cjs,schema.cjs}  # 数据层、工具、DSH 插件、阿里 OpenAPI 客户端、Schema 工具
+├── installer/OpenAccio.nsi   # Windows NSIS 安装器
 ├── gui/                      # Electron 桌面端（main/preload/renderer/lib）
 ├── scripts/                  # profile、Windows 打包、上游检查
 ├── cordis.patch.yml          # DSH bundle patch
@@ -182,6 +192,8 @@ OpenAccio/
 ```
 
 ## 验证记录
+
+- **v0.5.0 新增**：真实店铺链路全通（OAuth 修复、token 刷新、137 商品、Schema 49 字段、图片上传、草稿 `product_id=1602075661489`、订单 1021 笔）；`npm test` 新增 `test/schema.mjs` 与 `test/team.mjs`；渲染层 CDP 验证团队任务、技能安装、Schema 字段表单与价格阶梯；NSIS 安装器构建；真实返回差异与安全审计/兼容性矩阵见 docs。
 
 - **v0.4.0 新增**：`npm test` 新增 `test/library.mjs`（读写/冲突/重试）、`test/updates.mjs`（版本比较/下载/SHA-256）、`test/ops.mjs`（草稿/队列/看板/日报）；无头 Chrome/CDP 验证运营页 Schema→草稿→发布确认、资料库编辑保存、MCP 测试与设置版本；真实网关探测：附件 AppKey 可被 `open-api.alibaba.com` 识别（伪造 key → InvalidAppKey），OAuth 仍需店铺主账号授权。
 
@@ -198,7 +210,12 @@ OpenAccio/
 
 ## 已知限制（当前版本）
 
-- 阿里国际站连接器已实现 OAuth/授权、只读数据、图片上传、草稿/发布/更新与审计；**已用附件 AppKey 做网关探测，但真实店铺 OAuth 仍需你本人在浏览器完成授权**；附件中的应用权限不含订单接口，订单工具需要另申请权限。
+- 阿里国际站：真实店铺已跑通 OAuth → 商品/类目/Schema → 图片上传 → 草稿创建 → 回读；订单列表/详情已真实验证。**未做正式发布/更新**；测试草稿 `product_id=1602075661489` 仍在店铺草稿箱，需人工删除。
+- OpenAPI 商品总数 137 与卖家后台 367 不一致（口径/状态过滤不同，未逐条对账）；卖家后台 Cookie 备用路线未集成进正式连接器。
+- 团队页目前是本地的多 Agent 名册、群聊、共享任务板与记忆；实际多 Agent 执行仍由 DSH `subagent`/`agent-team` 在对话中完成。
+- 平台连接器：Shopify 仅实现配置与店铺信息测试（凭据来自环境变量）；Amazon/eBay/TikTok/1688 目前仅保存非敏感配置，未实现实时 API。
+- 自动更新在 Windows 上通过批处理替换文件并重启，已加旧版备份/失败回滚，**尚未在 Windows 真机验证**；安装器未签名，SmartScreen 可能提示。
+- Schema 字段表单覆盖通用输入/下拉/多选/复杂分组/重复组；图片字段需要填写 `URL|fileId`（来自上传接口）；平台级校验仍以接口返回为准。
 - 无 IM 渠道、无图片/视频生成、无云同步与配额。
 - 桌面 UI 自动化 MCP：sbroenne 可一键下载安装；CursorTouch 需要本机先安装 `uv`（`uvx windows-mcp serve`），否则测试会提示找不到命令。
 - 自动更新在 Windows 上通过批处理替换文件并重启，**尚未在 Windows 真机验证**；失败时可手动下载 Release ZIP 覆盖安装。
@@ -215,12 +232,12 @@ OpenAccio/
 
 - **v0.3.0** 阿里国际站连接器（OAuth、商品/订单只读、图片上传、商品草稿发布）
 - **v0.4.0** 发布与运营闭环、资料库双向读写、自动更新、桌面 UI 自动化 MCP、上游跟进
-- **v0.5.0** 数据同步与自动化
-- **v0.6.0** 消息渠道与协作
-- **v0.7.0** 多 Agent 团队
+- **v0.5.0** 真实店铺链路、Schema 字段表单、团队/市场、NSIS 安装器（已发布）
+- **v0.6.0** 数据同步与自动化、Windows 真机验证
+- **v0.7.0** 消息渠道与协作、多 Agent 团队执行
 - **v0.8.0** 设计与媒体
-- **v0.9.0** 插件/技能生态
-- **v1.0.0** 稳定版（安装器、签名、自动更新）
+- **v0.9.0** 插件/技能生态、更多平台连接器
+- **v1.0.0** 稳定版（代码签名、安装器真机验收、安全审计）
 
 ## License
 

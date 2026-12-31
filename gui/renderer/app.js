@@ -18,6 +18,7 @@
     { id: "connectors", label: "连接器", icon: "link" },
     { id: "automations", label: "自动任务", icon: "clock" },
     { id: "operations", label: "运营", icon: "chart" },
+    { id: "team", label: "团队", icon: "users" },
     { id: "design", label: "设计", icon: "pen" },
     { id: "phone", label: "手机遥控电脑", icon: "phone" },
     { id: "sourcing", label: "采购", icon: "cart" },
@@ -141,7 +142,9 @@
     alibabaAuthInfo: null,
     alibabaNotice: "",
     library: { kind: "artifact", id: "", title: "", content: "", revision: "", editing: false, conflict: false, error: "", notice: "" },
-    ops: { dashboard: null, drafts: [], queue: [], schema: { title: "", catId: "", language: "en_US", publishType: "default", version: "trade.1.1", xml: "", productId: "" }, error: "", notice: "", busy: false },
+    ops: { dashboard: null, drafts: [], queue: [], schema: { title: "", catId: "", language: "en_US", publishType: "default", version: "trade.1.1", xml: "", productId: "", fields: [], required: [], values: {}, baseXml: "", diff: null, mode: "xml" }, error: "", notice: "", busy: false },
+    team: { members: [], messages: [], tasks: [], memory: [], stats: {}, chatText: "", taskDraft: { title: "", assignee: "lead", priority: "p2", description: "" }, memberDraft: { name: "", role: "", description: "" }, memoryText: "", memoryTags: "", memoryResults: [], error: "", notice: "", loaded: false },
+    market: { skills: [], mcp: [], connectors: [], error: "", notice: "", testResults: {}, loaded: false },
     update: { info: null, downloaded: false, downloading: false, progress: 0, error: "" },
     confirm: null,
     mcpStatus: {},
@@ -154,6 +157,7 @@
       .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;").replaceAll(String.fromCharCode(39), "&#39;");
   }
+  function setDeep(obj, path, value) { let cur = obj; for (let i = 0; i < path.length - 1; i += 1) { const key = path[i]; if (cur[key] === undefined || cur[key] === null || typeof cur[key] !== "object") cur[key] = /^\d+$/.test(path[i + 1]) ? [] : {}; cur = cur[key]; } cur[path[path.length - 1]] = value; }
   function formatNumber(n) { return Number(n || 0).toLocaleString("en-US"); }
   function basename(p) { const parts = String(p || "").split(/[\\/]/).filter(Boolean); return parts.length ? parts[parts.length - 1] : "工作区"; }
   function relTime(iso) {
@@ -304,6 +308,42 @@
   function pageHead(title, desc) { return '<div class="page-head"><h1>' + esc(title) + '</h1><p>' + esc(desc) + '</p></div>'; }
   function statCard(label, value) { return '<div class="card"><div class="hint">' + esc(label) + '</div><div style="font-size:22px;font-weight:700;margin-top:4px">' + esc(String(value == null ? 0 : value)) + '</div></div>'; }
 
+  function getPath(obj, path) { let cur = obj; for (const seg of path) { if (cur === null || cur === undefined) return undefined; cur = /^\d+$/.test(seg) ? cur[Number(seg)] : cur[seg]; } return cur; }
+  function parseSchemaPath(text) { return String(text || "").split("/").filter(function (x) { return x !== ""; }); }
+  function schemaValueAt(path) { return getPath(state.ops.schema.values || {}, parseSchemaPath(path)); }
+  function schemaFieldHtml(field, path, depth) {
+    if (!field || field.type === "label") return "";
+    const value = schemaValueAt(path);
+    const pad = 'style="margin-left:' + Math.min(36, depth * 12) + 'px"';
+    const label = '<div class="schema-label">' + esc(field.name || field.id) + ' <span class="pill">' + esc(field.id) + '</span>' + (field.required ? ' <span class="pill warn">必填</span>' : "") + '</div>';
+    if (field.type === "complex") {
+      return '<div class="schema-group" ' + pad + '>' + label + (field.children || []).map(function (child) { return schemaFieldHtml(child, path + "/" + child.id, depth + 1); }).join("") + '</div>';
+    }
+    if (field.type === "multiComplex") {
+      const items = Array.isArray(value) ? value : value && typeof value === "object" ? [value] : [];
+      return '<div class="schema-group" ' + pad + '>' + label +
+        (items.length ? items.map(function (_item, index) { return '<div class="schema-item"><div class="row"><span class="hint">第 ' + (index + 1) + ' 项</span><button class="btn small" data-action="schema-remove-item" data-path="' + esc(path + "/" + index) + '">删除</button></div>' + (field.children || []).map(function (child) { return schemaFieldHtml(child, path + "/" + index + "/" + child.id, depth + 1); }).join("") + '</div>'; }).join("") : '<div class="hint">尚未添加项目</div>') +
+        '<button class="btn small" data-action="schema-add-item" data-path="' + esc(path) + '">添加一项</button></div>';
+    }
+    if (field.type === "multiCheck") {
+      const selected = Array.isArray(value) ? value.map(String) : value ? [String(value)] : [];
+      return '<div class="schema-group" ' + pad + '>' + label + '<div class="schema-options">' + (field.options || []).map(function (opt) { return '<label class="schema-check"><input type="checkbox" data-schema-path="' + esc(path) + '" data-schema-multi="true" value="' + esc(opt.value) + '"' + (selected.indexOf(String(opt.value)) >= 0 ? " checked" : "") + ' /> ' + esc(opt.displayName || opt.value) + '</label>'; }).join("") + '</div></div>';
+    }
+    if (field.type === "singleCheck") {
+      const v = value === undefined || value === null ? "" : String(value);
+      return '<div class="field" ' + pad + '>' + label + '<select data-schema-path="' + esc(path) + '"><option value="">请选择</option>' + (field.options || []).map(function (opt) { return '<option value="' + esc(opt.value) + '"' + (v === String(opt.value) ? " selected" : "") + '>' + esc(opt.displayName || opt.value) + '</option>'; }).join("") + '</select></div>';
+    }
+    if (field.type === "multiInput") {
+      const text = Array.isArray(value) ? value.join("\n") : value === undefined || value === null ? "" : String(value);
+      return '<div class="field" ' + pad + '>' + label + '<textarea data-schema-path="' + esc(path) + '" data-schema-list="true" rows="2">' + esc(text) + '</textarea></div>';
+    }
+    const attributed = field.id.indexOf("scImages_") === 0 || (value && typeof value === "object" && Object.prototype.hasOwnProperty.call(value, "__value__"));
+    let display = "";
+    if (attributed) { if (value && typeof value === "object") display = String(value.__value__ || "") + ((value.__attrs__ || {}).fileId ? "|" + value.__attrs__.fileId : ""); else display = String(value || ""); }
+    else display = value === undefined || value === null ? "" : String(value);
+    return '<div class="field" ' + pad + '>' + label + '<input data-schema-path="' + esc(path) + '"' + (attributed ? ' data-schema-attributed="true"' : '') + ' value="' + esc(display) + '" placeholder="' + (attributed ? "图片 URL|fileId（来自图片上传接口）" : (field.valueType === "url" ? "https://..." : "填写 " + (field.name || field.id))) + '" /></div>';
+  }
+
   function viewHtml() {
     if (state.view === "chat") return chatViewHtml();
     if (state.view === "agents") {
@@ -318,9 +358,20 @@
         ["MCP 连接器", "在「连接器」页配置，写入 DSH profile", "可配置"],
         ["子智能体与团队", "subagent / agent-team 任务协作", "内置"],
         ["定时任务", "本地 automations + tick 触发", "已启用"],
-        ["电商工具包", "31 个 accio_* / alibaba_* 工具（选品、上架、阿里国际站）", "已启用"],
+        ["电商工具包", "accio_* / alibaba_* 工具（选品、上架、阿里国际站）", "已启用"],
       ];
-      return '<div class="stage page">' + pageHead("插件", "这些能力由 OpenAccio bundle 与 DeepSeek Harness 组合提供。") + '<div class="card-grid">' + caps.map((c) => '<div class="card"><h3>' + esc(c[0]) + '</h3><p>' + esc(c[1]) + '</p><div class="meta"><span class="pill">' + esc(c[2]) + '</span></div></div>').join("") + '</div></div>';
+      const m = state.market;
+      return '<div class="stage page">' + pageHead("插件与市场", "这些能力由 OpenAccio bundle 与 DeepSeek Harness 组合提供；技能与 MCP 预设可直接安装。") +
+        (m.error ? '<div class="alert">' + esc(m.error) + '</div>' : "") + (m.notice ? '<div class="alert ok">' + esc(m.notice) + '</div>' : "") +
+        '<div class="card-grid" style="margin-bottom:12px">' + caps.map((c) => '<div class="card"><h3>' + esc(c[0]) + '</h3><p>' + esc(c[1]) + '</p><div class="meta"><span class="pill">' + esc(c[2]) + '</span></div></div>').join("") + '</div>' +
+        '<div class="card" style="margin-bottom:12px"><h3>技能市场</h3>' + ((m.skills || []).length ? m.skills.map(function (s) { return '<div class="list-row"><div class="grow"><div class="title">' + esc(s.name) + ' <span class="pill' + (s.installed ? "" : " off") + '">' + (s.installed ? "已安装" : "未安装") + '</span></div><div class="sub">' + esc(s.description) + '</div></div><button class="btn small' + (s.installed ? "" : " primary") + '" data-action="market-install-skill" data-id="' + esc(s.id) + '"' + (s.installed ? " disabled" : "") + '>安装</button><button class="btn small" data-action="market-uninstall-skill" data-id="' + esc(s.id) + '"' + (s.installed ? "" : " disabled") + '>卸载</button></div>'; }).join("") : '<div class="empty" style="padding:16px">暂无技能</div>') + '</div>' +
+        '<div class="card" style="margin-bottom:12px"><h3>MCP 预设</h3>' + ((m.mcp || []).length ? m.mcp.map(function (p) { return '<div class="list-row"><div class="grow"><div class="title">' + esc(p.name) + ' <span class="pill' + (p.installed ? "" : " off") + '">' + (p.installed ? "已安装" : "未安装") + '</span></div><div class="sub">' + esc(p.description) + '</div></div><button class="btn small primary" data-action="' + (p.action === "sbroenne" ? "mcp-install-sbroenne" : "mcp-add-cursortouch") + '"' + (p.installed ? " disabled" : "") + '>安装</button></div>'; }).join("") : '<div class="empty" style="padding:16px">暂无 MCP 预设</div>') + '</div>' +
+        '<div class="card"><h3>平台连接器</h3>' + ((m.connectors || []).length ? m.connectors.map(function (c) {
+          const pill = c.status === "implemented" ? "已实现" : c.status === "config" ? "仅配置/测试" : "规划中";
+          const cls = c.status === "implemented" ? "" : c.status === "config" ? " warn" : " off";
+          if (c.id === "alibaba") return '<div class="list-row"><div class="grow"><div class="title">' + esc(c.name) + ' <span class="pill">' + pill + '</span></div><div class="sub">' + esc(c.note) + '</div></div><button class="btn small" data-action="nav" data-view="connectors">打开连接器</button></div>';
+          return '<div class="card" style="margin:8px 0;background:#fbfcfa"><div class="row"><div class="grow"><div class="title">' + esc(c.name) + ' <span class="pill' + cls + '">' + pill + '</span></div><div class="sub">' + esc(c.note) + '</div></div></div><div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">' + (c.fields || []).map(function (field) { return '<input style="min-width:180px" data-connector-field="' + esc(c.id) + '.' + esc(field.key) + '" value="' + esc((c.config || {})[field.key] || "") + '" placeholder="' + esc(field.label + (field.placeholder ? "（" + field.placeholder + "）" : "")) + '" />'; }).join("") + '<button class="btn small" data-action="market-save-connector" data-id="' + esc(c.id) + '">保存配置</button><button class="btn small" data-action="market-test-connector" data-id="' + esc(c.id) + '">测试连接</button></div>' + (m.testResults && m.testResults[c.id] ? '<div class="hint" style="margin-top:4px">' + esc(JSON.stringify(m.testResults[c.id]).slice(0, 300)) + '</div>' : "") + '</div>';
+        }).join("") : '<div class="empty" style="padding:16px">暂无连接器</div>') + '</div></div>';
     }
     if (state.view === "connectors") {
       const mcp = state.mcpServers || [];
@@ -393,19 +444,29 @@
       const dash = ops.dashboard || {};
       const s = ops.schema;
       const recent = function (list, render) { return list && list.length ? list.map(render).join("") : '<div class="hint" style="padding:8px 0">暂无数据</div>'; };
+      const formMode = s.mode === "form";
+      const formFields = s.fields || [];
+      const formHtml = formMode ? (formFields.length ? '<div class="schema-form">' + formFields.map(function (field) { return schemaFieldHtml(field, field.id, 0); }).join("") + '</div>' : '<div class="empty" style="padding:18px">请先点击“获取 Schema”加载字段。</div>') : '<div class="field" style="margin-top:10px"><label>商品 XML（itemSchema）</label><textarea data-field="ops.xml" rows="10" placeholder="点击“获取 Schema”后按规则填写；或从草稿箱载入">' + esc(s.xml) + '</textarea></div>';
+      const failureText = (dash.failureSummary || []).map(function (x) { return x.label + " " + x.count; }).join("，");
+      const diffHtml = s.diff ? '<div class="field" style="margin-top:10px"><label>与基准草稿的差异（+ 新增 / - 删除）</label><pre class="diff">' + esc((s.diff.ops || []).map(function (op) { return (op.type === "added" ? "+ " : op.type === "removed" ? "- " : "  ") + op.text; }).join("\n")) + '</pre></div>' : "";
       return '<div class="stage page">' + pageHead("发布与运营", "类目 Schema 表单、草稿箱、人工确认后发布/更新、批量队列、审核同步与店铺日报。") +
         (ops.error ? '<div class="alert">' + esc(ops.error) + '</div>' : "") +
         (ops.notice ? '<div class="alert ok">' + esc(ops.notice) + '</div>' : "") +
-        '<div class="card-grid three" style="margin-bottom:12px">' + statCard("商品", dash.products) + statCard("订单", dash.orders) + statCard("本地草稿", dash.drafts) + statCard("已提交", dash.published) + statCard("队列待处理", dash.queuePending) + statCard("队列失败", dash.queueFailed) + '</div>' +
+        '<div class="card-grid four" style="margin-bottom:12px">' + statCard("商品", dash.products) + statCard("订单", dash.orders) + statCard("本地草稿", dash.drafts) + statCard("已提交", dash.published) + statCard("队列待处理", dash.queuePending) + statCard("队列重试中", dash.queueRetrying) + statCard("队列失败", dash.queueFailed) + statCard("失败分类", (dash.failureSummary || []).length) + '</div>' +
         '<div class="row" style="margin-bottom:12px;flex-wrap:wrap"><button class="btn small" data-action="ops-refresh">刷新</button><button class="btn small" data-action="ops-sync">同步商品/订单</button><button class="btn small" data-action="ops-sync-status">同步审核状态</button><button class="btn small" data-action="ops-daily">生成日报</button><span class="hint">上次同步：' + esc(dash.syncedAt || "未同步") + '</span></div>' +
         (dash.errors && dash.errors.length ? '<div class="alert">' + dash.errors.map(function (x) { return esc(x); }).join("<br>") + '</div>' : "") +
+        (failureText ? '<div class="alert">队列失败聚合：' + esc(failureText) + '</div>' : "") +
         '<div class="card" style="margin-bottom:12px"><h3>类目 Schema 表单</h3>' +
           '<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px">' +
             '<input class="grow" data-field="ops.title" value="' + esc(s.title) + '" placeholder="草稿标题" />' +
             '<input style="width:120px" data-field="ops.catId" value="' + esc(s.catId) + '" placeholder="类目 cat_id" />' +
             '<button class="btn small primary" data-action="ops-schema-get">获取 Schema</button>' +
+            '<button class="btn small' + (formMode ? "" : " primary") + '" data-action="ops-schema-mode" data-mode="xml">XML 模式</button>' +
+            '<button class="btn small' + (formMode ? " primary" : "") + '" data-action="ops-schema-mode" data-mode="form">字段表单</button>' +
+            '<button class="btn small" data-action="ops-schema-load-form">从 XML 载入表单</button>' +
           '</div>' +
-          '<div class="field" style="margin-top:10px"><label>商品 XML（itemSchema）</label><textarea data-field="ops.xml" rows="10" placeholder="点击“获取 Schema”后按规则填写；或从草稿箱载入">' + esc(s.xml) + '</textarea></div>' +
+          '<div class="hint" style="margin-top:6px">' + (formFields.length ? ("Schema 字段：" + formFields.length + " 个，必填：" + ((s.required || []).join(", ") || "见字段标记")) : "尚未加载 Schema 字段") + (s.baseXml ? " · 已有基准草稿，可做差异对比" : "") + '</div>' +
+          formHtml +
           '<div class="row" style="gap:8px;flex-wrap:wrap"><input style="width:180px" data-field="ops.productId" value="' + esc(s.productId) + '" placeholder="product_id（更新用）" />' +
             '<input style="width:90px" data-field="ops.language" value="' + esc(s.language) + '" placeholder="en_US" />' +
             '<input style="width:100px" data-field="ops.publishType" value="' + esc(s.publishType) + '" placeholder="default" />' +
@@ -416,7 +477,9 @@
             '<button class="btn small primary" data-action="ops-create-draft">创建平台草稿</button>' +
             '<button class="btn small" data-action="ops-publish">发布（需确认）</button>' +
             '<button class="btn small" data-action="ops-update">更新（需确认）</button>' +
+            '<button class="btn small" data-action="ops-diff">差异对比</button>' +
           '</div>' +
+          diffHtml +
         '</div>' +
         '<div class="card" style="margin-bottom:12px"><h3>草稿箱（' + (ops.drafts.length || 0) + '）</h3>' +
           (ops.drafts.length ? ops.drafts.map(function (d) {
@@ -424,8 +487,8 @@
           }).join("") : '<div class="empty" style="padding:20px">还没有草稿</div>') +
         '</div>' +
         '<div class="card" style="margin-bottom:12px"><h3>批量队列（' + (ops.queue.length || 0) + '）</h3>' +
-          '<div class="row" style="margin-bottom:8px"><button class="btn small" data-action="ops-queue-run">执行队列（需确认 PUBLISH）</button><button class="btn small" data-action="ops-queue-clear">清空已完成</button></div>' +
-          (ops.queue.length ? ops.queue.map(function (q) { return '<div class="list-row"><div class="grow"><div class="title">' + esc(q.action) + ' <span class="pill' + (q.status === "failed" ? " warn" : "") + '">' + esc(q.status) + '</span></div><div class="sub">draft=' + esc(q.draftId) + (q.productId ? " · product_id=" + esc(q.productId) : "") + (q.error ? " · " + esc(q.error) : "") + '</div></div></div>'; }).join("") : '<div class="empty" style="padding:20px">队列为空</div>') +
+          '<div class="row" style="margin-bottom:8px;flex-wrap:wrap"><button class="btn small" data-action="ops-queue-run">执行/重试队列（需确认 PUBLISH）</button><button class="btn small" data-action="ops-queue-retry-failed">重试失败项</button><button class="btn small" data-action="ops-queue-clear">清空已完成</button></div>' +
+          (ops.queue.length ? ops.queue.map(function (q) { const labels = { auth: "授权", permission: "权限", validation: "参数/校验", network: "网络", rate_limit: "限流", unknown: "未知" }; return '<div class="list-row"><div class="grow"><div class="title">' + esc(q.action) + ' <span class="pill' + (q.status === "failed" ? " warn" : "") + '">' + esc(q.status) + '</span></div><div class="sub">draft=' + esc(q.draftId) + ' · 尝试 ' + esc(q.attempts || 0) + '/' + esc(q.maxRetries || 3) + (q.failureKind ? " · 类型 " + esc(labels[q.failureKind] || q.failureKind) : "") + (q.nextRetryAt ? " · 下次 " + esc(q.nextRetryAt) : "") + (q.productId ? " · product_id=" + esc(q.productId) : "") + (q.error ? " · " + esc(q.error) : "") + '</div>' + (q.userMessage ? '<div class="hint">' + esc(q.userMessage) + '</div>' : "") + '</div>' + (q.status === "failed" || q.status === "retrying" ? '<button class="btn small" data-action="ops-queue-retry" data-id="' + esc(q.id) + '">重试</button>' : "") + '</div>'; }).join("") : '<div class="empty" style="padding:20px">队列为空</div>') +
         '</div>' +
         '<div class="card"><h3>店铺看板 / 最近</h3><div class="split"><div><h3 style="font-size:12px">最近商品</h3>' +
           recent(dash.recentProducts, function (p) { return '<div class="artifact"><div class="name">' + esc(p.title || p.id) + ' <span class="pill">' + esc(p.status || "-") + '</span></div><div class="preview">id=' + esc(p.id) + '</div></div>'; }) +
@@ -435,6 +498,34 @@
           recent(dash.recentAudit, function (a) { return '<div class="artifact"><div class="name">' + esc(a.action || "") + '</div><div class="preview">' + esc(a.ts || "") + (a.productId ? " · product_id=" + esc(a.productId) : "") + '</div></div>'; }) +
         '</div></div>';
     }
+    if (state.view === "team") {
+      const t = state.team;
+      const members = t.members || [];
+      const tasks = t.tasks || [];
+      const messages = t.messages || [];
+      const stats = t.stats || {};
+      const memberOptions = members.map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m.name || m.id) + ' · ' + esc(m.role || '') + '</option>'; }).join("");
+      return '<div class="stage page">' + pageHead("团队", "多 Agent 团队名册、群聊、共享任务板与长期记忆；任务板与 accio_task_* 共用 .openaccio/tasks.json。") +
+        (t.error ? '<div class="alert">' + esc(t.error) + '</div>' : "") + (t.notice ? '<div class="alert ok">' + esc(t.notice) + '</div>' : "") +
+        '<div class="card-grid four" style="margin-bottom:12px">' + statCard("成员", stats.members || members.length) + statCard("未完成任务", stats.openTasks || 0) + statCard("群聊消息", stats.messages || messages.length) + statCard("长期记忆", stats.memories || 0) + '</div>' +
+        '<div class="card" style="margin-bottom:12px"><h3>团队名册</h3>' +
+          (members.length ? members.map(function (m) { return '<div class="list-row"><div class="grow"><div class="title">' + esc(m.name) + ' <span class="pill">' + esc(m.role) + '</span></div><div class="sub">' + esc(m.description || "") + (Array.isArray(m.skills) && m.skills.length ? " · " + esc(m.skills.join(" / ")) : "") + '</div></div>' + (m.id === "lead" ? "" : '<button class="btn small" data-action="team-member-remove" data-id="' + esc(m.id) + '">移除</button>') + '</div>'; }).join("") : '<div class="empty" style="padding:18px">还没有成员</div>') +
+          '<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px"><input style="width:150px" data-field="team.memberDraft.name" value="' + esc(t.memberDraft.name) + '" placeholder="成员名" /><input style="width:150px" data-field="team.memberDraft.role" value="' + esc(t.memberDraft.role) + '" placeholder="角色" /><input class="grow" data-field="team.memberDraft.description" value="' + esc(t.memberDraft.description) + '" placeholder="职责" /><button class="btn small primary" data-action="team-member-add">添加成员</button></div>' +
+        '</div>' +
+        '<div class="split" style="align-items:start">' +
+          '<div class="card"><h3>群聊</h3><div style="max-height:280px;overflow:auto;margin:8px 0">' + (messages.length ? messages.map(function (m) { return '<div class="artifact"><div class="name">' + esc(m.author || "lead") + (m.role ? ' <span class="pill">' + esc(m.role) + '</span>' : "") + '</div><div class="preview">' + esc(m.text) + '</div></div>'; }).join("") : '<div class="empty" style="padding:16px">还没有群聊消息</div>') + '</div><textarea data-field="team.chatText" rows="2" placeholder="发消息；用 @角色 提任务">' + esc(t.chatText || "") + '</textarea><div class="row" style="margin-top:6px"><button class="btn small primary" data-action="team-post">发送</button></div></div>' +
+          '<div class="card"><h3>共享任务板</h3>' +
+            '<div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0"><input class="grow" data-field="team.taskDraft.title" value="' + esc(t.taskDraft.title) + '" placeholder="任务标题" /><select data-field="team.taskDraft.assignee" style="width:150px">' + memberOptions + '</select><select data-field="team.taskDraft.priority" style="width:80px"><option value="p1"' + (t.taskDraft.priority === "p1" ? " selected" : "") + '>P1</option><option value="p2"' + (t.taskDraft.priority === "p2" ? " selected" : "") + '>P2</option><option value="p3"' + (t.taskDraft.priority === "p3" ? " selected" : "") + '>P3</option></select><button class="btn small primary" data-action="team-task-add">添加任务</button></div>' +
+            (tasks.length ? tasks.map(function (task) { return '<div class="list-row"><div class="grow"><div class="title">' + esc(task.title) + ' <span class="pill' + (task.status === "done" ? "" : " warn") + '">' + esc(task.status) + '</span></div><div class="sub">' + esc(task.assignee || "lead") + " · " + esc(task.priority || "p2") + (task.description ? " · " + esc(task.description) : "") + '</div></div><button class="btn small" data-action="team-task-status" data-id="' + esc(task.id) + '" data-status="' + (task.status === "done" ? "todo" : "doing") + '">' + (task.status === "done" ? "重开" : "进行中") + '</button><button class="btn small" data-action="team-task-status" data-id="' + esc(task.id) + '" data-status="done">完成</button></div>'; }).join("") : '<div class="empty" style="padding:16px">还没有任务</div>') +
+          '</div>' +
+        '</div>' +
+        '<div class="card" style="margin-top:12px"><h3>长期记忆（MEMORY.md）</h3><div class="row" style="gap:6px;flex-wrap:wrap"><input class="grow" data-field="team.memoryText" value="' + esc(t.memoryText || "") + '" placeholder="写入一条长期记忆" /><input style="width:160px" data-field="team.memoryTags" value="' + esc(t.memoryTags || "") + '" placeholder="标签，逗号分隔" /><button class="btn small primary" data-action="team-memory-save">保存记忆</button></div>' +
+          '<div class="row" style="gap:6px;margin-top:8px"><input class="grow" data-field="team.memoryQuery" value="' + esc(t.memoryQuery || "") + '" placeholder="检索记忆" /><button class="btn small" data-action="team-memory-search">检索</button></div>' +
+          (t.memoryResults && t.memoryResults.length ? '<div style="margin-top:8px">' + t.memoryResults.map(function (m) { return '<div class="artifact"><div class="name">得分 ' + esc(m.score) + (m.tags && m.tags.length ? " · " + esc(m.tags.join(", ")) : "") + '</div><div class="preview">' + esc(m.text) + '</div></div>'; }).join("") + '</div>' : "") +
+          (t.memory && t.memory.length ? '<div style="margin-top:8px">' + t.memory.slice(0, 8).map(function (m) { return '<div class="artifact"><div class="name">' + esc(m.at || "") + (m.tags && m.tags.length ? " · " + esc(m.tags.join(", ")) : "") + '</div><div class="preview">' + esc(m.text) + '</div></div>'; }).join("") + '</div>' : '<div class="hint" style="margin-top:8px">尚无记忆</div>') +
+        '</div></div>';
+    }
+
     if (state.view === "channels") {
       const chans = [["微信", "扫码绑定与消息收发"], ["钉钉", "群机器人与单聊"], ["飞书", "群聊与审批"], ["Telegram", "Bot 接入"], ["Discord", "Bot 接入"]];
       return '<div class="stage page">' + pageHead("消息渠道", "规划中的 IM 渠道，当前版本未实现。") + '<div>' + chans.map((c) => '<div class="list-row"><div class="grow"><div class="title">' + c[0] + '</div><div class="sub">' + c[1] + '</div></div><span class="pill off">规划中</span></div>').join("") + '</div></div>';
@@ -730,6 +821,8 @@
       try { state.workspaceInfo = await api.workspaceInfo(); } catch { /* ignore */ }
     }
     if (view === "operations") { await loadOps(); }
+    if (view === "team") { await loadTeam(); }
+    if (view === "plugins") { await loadMarket(); }
     render();
   }
 
@@ -790,6 +883,38 @@
       state.ops.queue = results[1] || [];
       state.ops.dashboard = results[2] || null;
     } catch (error) { state.ops.error = String(error && error.message ? error.message : error); }
+  }
+
+  async function loadTeam() {
+    try { const data = await api.teamState(); state.team = { ...state.team, ...data, loaded: true, error: "" }; }
+    catch (error) { state.team.error = String(error && error.message ? error.message : error); }
+  }
+  async function loadMarket() {
+    try { const data = await api.marketState(); state.market = { ...state.market, ...data, loaded: true, error: "" }; }
+    catch (error) { state.market.error = String(error && error.message ? error.message : error); }
+  }
+
+  async function syncSchemaXml() {
+    const s = state.ops.schema;
+    if (!s.fields || s.fields.length === 0) return s.xml || "";
+    try { const res = await api.alibabaSchemaBuild({ fields: s.fields, values: s.values || {} }); s.xml = res.xml || ""; } catch (error) { state.ops.error = "生成 XML 失败：" + String(error && error.message ? error.message : error); }
+    return s.xml || "";
+  }
+  function updateSchemaFromInput(t) {
+    if (!t.dataset || !t.dataset.schemaPath) return false;
+    const path = parseSchemaPath(t.dataset.schemaPath);
+    let value = t.value;
+    if (t.dataset.schemaMulti) {
+      value = Array.from(document.querySelectorAll('[data-schema-multi="true"]')).filter(function (x) { return x.dataset.schemaPath === t.dataset.schemaPath && x.checked; }).map(function (x) { return x.value; });
+    } else if (t.dataset.schemaAttributed) {
+      const parts = String(t.value || "").split("|");
+      value = { __value__: String(parts[0] || "").trim(), __attrs__: { fileId: String(parts[1] || "").trim() } };
+    } else if (t.dataset.schemaList) {
+      value = String(t.value || "").split(/[\n,]/).map(function (x) { return x.trim(); }).filter(Boolean);
+    }
+    setDeep(state.ops.schema.values, path, value);
+    syncSchemaXml();
+    return true;
   }
 
   function openConfirm(action, title, message, phrase, payload) {
@@ -1047,12 +1172,17 @@
       try {
         const res = await api.alibabaSchemaGet({ catId: s.catId, language: s.language, publishType: s.publishType, version: s.version });
         state.ops.schema.xml = (res && res.data) || "";
-        state.ops.notice = "已获取 Schema"; state.ops.error = "";
+        state.ops.schema.fields = (res && res.fields) || [];
+        state.ops.schema.required = (res && res.required) || [];
+        state.ops.schema.values = {};
+        state.ops.schema.diff = null;
+        state.ops.notice = "已获取 Schema：" + state.ops.schema.fields.length + " 个字段"; state.ops.error = "";
       } catch (error) { state.ops.error = "获取 Schema 失败：" + String(error && error.message ? error.message : error); }
       render(); return;
     }
     if (action === "ops-save-draft") {
       const s = state.ops.schema;
+      await syncSchemaXml();
       try {
         await api.draftsSave({ title: s.title || ("类目 " + s.catId), catId: s.catId, language: s.language, publishType: s.publishType, version: s.version, xml: s.xml, productId: s.productId });
         state.ops.notice = "草稿已保存"; state.ops.error = ""; await loadOps();
@@ -1061,6 +1191,7 @@
     }
     if (action === "ops-create-draft") {
       const s = state.ops.schema;
+      await syncSchemaXml();
       try {
         const res = await api.alibabaSchemaAdd({ catId: s.catId, xml: s.xml, language: s.language, publishType: s.publishType, version: s.version, draft: true });
         const pid = String((res && (res.product_id || (res.data && res.data.product_id))) || "");
@@ -1071,12 +1202,25 @@
       } catch (error) { state.ops.error = "创建草稿失败：" + String(error && error.message ? error.message : error); }
       render(); return;
     }
-    if (action === "ops-publish") { openConfirm("publish-current", "确认发布", "这会将商品正式提交到阿里国际站审核，请确认 XML、类目与价格。", "PUBLISH"); return; }
-    if (action === "ops-update") { openConfirm("update-current", "确认更新", "这会更新已有商品，请输入 UPDATE 确认。", "UPDATE"); return; }
+    if (action === "ops-schema-mode") { state.ops.schema.mode = el.dataset.mode === "form" ? "form" : "xml"; if (state.ops.schema.mode === "form" && (!state.ops.schema.fields || !state.ops.schema.fields.length)) { state.ops.error = "请先获取 Schema，再使用字段表单"; } render(); return; }
+    if (action === "ops-schema-load-form") { try { const res = await api.alibabaSchemaValues({ xml: state.ops.schema.xml || "", fields: state.ops.schema.fields || [] }); state.ops.schema.values = res.values || {}; state.ops.schema.mode = "form"; state.ops.notice = "已从 XML 载入表单"; state.ops.error = ""; } catch (error) { state.ops.error = "载入表单失败：" + String(error && error.message ? error.message : error); } render(); return; }
+    if (action === "ops-diff") { try { await syncSchemaXml(); const diff = await api.alibabaSchemaDiff({ oldXml: state.ops.schema.baseXml || "", newXml: state.ops.schema.xml || "" }); state.ops.schema.diff = diff; state.ops.notice = state.ops.schema.baseXml ? "已生成差异" : "没有基准草稿；显示当前 XML 内容"; state.ops.error = ""; } catch (error) { state.ops.error = "差异对比失败：" + String(error && error.message ? error.message : error); } render(); return; }
+    if (action === "schema-add-item") { const path = parseSchemaPath(el.dataset.path); let arr = getPath(state.ops.schema.values, path); if (!Array.isArray(arr)) { arr = []; setDeep(state.ops.schema.values, path, arr); } arr.push({}); await syncSchemaXml(); render(); return; }
+    if (action === "schema-remove-item") { const path = parseSchemaPath(el.dataset.path); const index = Number(path.pop()); let arr = getPath(state.ops.schema.values, path); if (Array.isArray(arr) && Number.isFinite(index)) { arr.splice(index, 1); await syncSchemaXml(); render(); } return; }
+    if (action === "ops-publish") { await syncSchemaXml(); openConfirm("publish-current", "确认发布", "这会将商品正式提交到阿里国际站审核，请确认 XML、类目与价格。", "PUBLISH"); return; }
+    if (action === "ops-update") { await syncSchemaXml(); openConfirm("update-current", "确认更新", "这会更新已有商品，请输入 UPDATE 确认。", "UPDATE"); return; }
     if (action === "ops-load-draft") {
       const d = (state.ops.drafts || []).find(function (x) { return x.id === el.dataset.id; });
       if (d) {
-        state.ops.schema = { title: d.title || "", catId: d.catId || "", language: d.language || "en_US", publishType: d.publishType || "default", version: d.version || "trade.1.1", xml: d.xml || "", productId: d.productId || "" };
+        const prev = state.ops.schema || {};
+        state.ops.schema = { title: d.title || "", catId: d.catId || "", language: d.language || "en_US", publishType: d.publishType || "default", version: d.version || "trade.1.1", xml: d.xml || "", productId: d.productId || "", fields: prev.fields || [], required: prev.required || [], values: {}, baseXml: d.xml || "", diff: null, mode: (prev.fields || []).length ? "form" : "xml" };
+        try {
+          if (!(state.ops.schema.fields || []).length && d.catId) {
+            const res = await api.alibabaSchemaGet({ catId: d.catId, language: d.language || "en_US", publishType: d.publishType || "default", version: d.version || "trade.1.1" });
+            state.ops.schema.fields = (res && res.fields) || []; state.ops.schema.required = (res && res.required) || []; state.ops.schema.mode = "form";
+          }
+          if ((state.ops.schema.fields || []).length && d.xml) { const values = await api.alibabaSchemaValues({ xml: d.xml, fields: state.ops.schema.fields }); state.ops.schema.values = values.values || {}; state.ops.schema.mode = "form"; }
+        } catch (error) { state.ops.error = "载入草稿表单失败：" + String(error && error.message ? error.message : error); }
         state.ops.notice = "已载入草稿"; render();
       }
       return;
@@ -1086,6 +1230,7 @@
     if (action === "ops-publish-draft") { openConfirm("publish-draft", "确认发布草稿", "将草稿正式提交到阿里国际站，请输入 PUBLISH 确认。", "PUBLISH", el.dataset.id); return; }
     if (action === "ops-queue-run") { openConfirm("queue-run", "确认执行队列", "队列中的 publish 动作会正式提交发布；draft 动作创建草稿。请输入 PUBLISH 确认。", "PUBLISH"); return; }
     if (action === "ops-queue-clear") { await api.queueClear(); await loadOps(); render(); return; }
+    if (action === "ops-queue-retry-failed") { try { const failed = (state.ops.queue || []).filter(function (q) { return q.status === "failed" || q.status === "retrying"; }); for (const q of failed) await api.queueRetry(q.id); state.ops.notice = "已重置 " + failed.length + " 个失败项为待处理"; state.ops.error = ""; } catch (error) { state.ops.error = String(error && error.message ? error.message : error); } await loadOps(); render(); return; }
     if (action === "ops-sync") {
       try { const snap = await api.opsSync(); state.ops.notice = "同步完成：商品 " + (snap.products || []).length + "，订单 " + (snap.orders || []).length; state.ops.error = (snap.errors || []).join("；"); } catch (error) { state.ops.error = "同步失败：" + String(error && error.message ? error.message : error); }
       await loadOps(); render(); return;
@@ -1096,6 +1241,67 @@
     }
     if (action === "ops-daily") {
       try { const res = await api.opsDailyReport(); state.ops.notice = "日报已生成：" + (res && res.path ? res.path : ""); } catch (error) { state.ops.error = "生成日报失败：" + String(error && error.message ? error.message : error); }
+      render(); return;
+    }
+    if (action === "market-install-skill") {
+      try { await api.marketInstallSkill(el.dataset.id); state.market.notice = "技能已安装，可在资料库/技能中查看"; state.market.error = ""; await loadMarket(); } catch (error) { state.market.error = "安装技能失败：" + String(error && error.message ? error.message : error); }
+      render(); return;
+    }
+    if (action === "market-uninstall-skill") {
+      try { await api.marketUninstallSkill(el.dataset.id); state.market.notice = "技能已卸载"; await loadMarket(); } catch (error) { state.market.error = "卸载技能失败：" + String(error && error.message ? error.message : error); }
+      render(); return;
+    }
+    if (action === "market-save-connector") {
+      try {
+        const id = el.dataset.id; const payload = { id: id };
+        document.querySelectorAll('[data-connector-field^="' + id + '."]').forEach(function (input) { payload[input.dataset.connectorField.slice(id.length + 1)] = input.value; });
+        await api.marketSaveConnector(payload); state.market.notice = "连接器配置已保存（仅非敏感字段）"; state.market.error = ""; await loadMarket();
+      } catch (error) { state.market.error = "保存连接器失败：" + String(error && error.message ? error.message : error); }
+      render(); return;
+    }
+    if (action === "market-test-connector") {
+      try {
+        const id = el.dataset.id; const payload = { id: id };
+        document.querySelectorAll('[data-connector-field^="' + id + '."]').forEach(function (input) { payload[input.dataset.connectorField.slice(id.length + 1)] = input.value; });
+        await api.marketSaveConnector(payload);
+        const res = await api.marketTestConnector({ id: id }); state.market.testResults = { ...state.market.testResults, [id]: res }; state.market.notice = res.ok ? "连接测试通过" : (res.planned ? "该连接器尚未实现实时 API" : "连接测试失败");
+      } catch (error) { state.market.error = "测试连接失败：" + String(error && error.message ? error.message : error); }
+      render(); return;
+    }
+    if (action === "team-member-add") {
+      try { await api.teamAddMember(state.team.memberDraft || {}); state.team.memberDraft = { name: "", role: "", description: "" }; state.team.notice = "成员已添加"; state.team.error = ""; await loadTeam(); }
+      catch (error) { state.team.error = "添加成员失败：" + String(error && error.message ? error.message : error); }
+      render(); return;
+    }
+    if (action === "team-member-remove") {
+      try { await api.teamRemoveMember(el.dataset.id); state.team.notice = "成员已移除"; await loadTeam(); } catch (error) { state.team.error = String(error && error.message ? error.message : error); }
+      render(); return;
+    }
+    if (action === "team-post") {
+      try { await api.teamPost({ author: "lead", role: "团队", text: state.team.chatText || "" }); state.team.chatText = ""; state.team.notice = "消息已发送"; state.team.error = ""; await loadTeam(); }
+      catch (error) { state.team.error = "发送失败：" + String(error && error.message ? error.message : error); }
+      render(); return;
+    }
+    if (action === "team-task-add") {
+      try { await api.teamTaskCreate(state.team.taskDraft || {}); state.team.taskDraft = { title: "", assignee: state.team.taskDraft.assignee || "lead", priority: state.team.taskDraft.priority || "p2", description: "" }; state.team.notice = "任务已创建"; state.team.error = ""; await loadTeam(); }
+      catch (error) { state.team.error = "创建任务失败：" + String(error && error.message ? error.message : error); }
+      render(); return;
+    }
+    if (action === "team-task-status") {
+      try { await api.teamTaskUpdate({ id: el.dataset.id, status: el.dataset.status }); await loadTeam(); } catch (error) { state.team.error = String(error && error.message ? error.message : error); }
+      render(); return;
+    }
+    if (action === "team-memory-save") {
+      try { await api.teamMemorySave({ text: state.team.memoryText || "", tags: String(state.team.memoryTags || "").split(/[,，]/).map(function (t) { return t.trim(); }).filter(Boolean) }); state.team.memoryText = ""; state.team.memoryTags = ""; state.team.notice = "记忆已保存"; state.team.error = ""; await loadTeam(); }
+      catch (error) { state.team.error = "保存记忆失败：" + String(error && error.message ? error.message : error); }
+      render(); return;
+    }
+    if (action === "team-memory-search") {
+      try { state.team.memoryResults = await api.teamMemorySearch({ query: state.team.memoryQuery || "" }); state.team.error = ""; } catch (error) { state.team.error = "检索失败：" + String(error && error.message ? error.message : error); }
+      render(); return;
+    }
+    if (action === "ops-queue-retry") {
+      try { await api.queueRetry(el.dataset.id); await loadOps(); } catch (error) { state.ops.error = String(error && error.message ? error.message : error); }
       render(); return;
     }
     if (action === "confirm-run") { await runConfirm(); return; }
@@ -1121,16 +1327,20 @@
       state.alibabaDraft[t.dataset.field.slice(8)] = t.value;
       return;
     }
+    if (updateSchemaFromInput(t)) return;
     if (t.dataset && t.dataset.field === "library.title") { state.library.title = t.value; return; }
     if (t.dataset && t.dataset.field === "library.content") { state.library.content = t.value; state.library.dirty = true; return; }
     if (t.dataset && t.dataset.field && t.dataset.field.indexOf("ops.") === 0) { state.ops.schema[t.dataset.field.slice(4)] = t.value; return; }
+    if (t.dataset && t.dataset.field && t.dataset.field.indexOf("team.") === 0) { setDeep(state.team, t.dataset.field.slice(5).split("."), t.value); return; }
     if (t.dataset && t.dataset.field === "confirm.text") { if (state.confirm) state.confirm.text = t.value; return; }
     if (t.dataset && t.dataset.field === "apiKey") state.config.apiKey = t.value;
     if (t.dataset && t.dataset.field === "workspace") state.config.workspace = t.value;
   });
   document.addEventListener("change", function (event) {
     const t = event.target;
+    if (updateSchemaFromInput(t)) return;
     if (t.dataset && t.dataset.field === "permission") state.config.permission = t.value;
+    if (t.dataset && t.dataset.field && t.dataset.field.indexOf("team.") === 0) { setDeep(state.team, t.dataset.field.slice(5).split("."), t.value); return; }
     if (t.dataset && t.dataset.field === "mcp.transport") { render(); }
   });
   document.addEventListener("keydown", function (event) {
@@ -1172,6 +1382,8 @@
     const iso = nowIso();
     const mockDrafts = [{ id: "d1", title: "咖啡杯草稿", catId: "55", xml: "<itemSchema/>", status: "local", productId: "", updatedAt: iso }];
     const mockQueue = [{ id: "q1", draftId: "d1", action: "draft", status: "pending", attempts: 0, productId: "", error: "", createdAt: iso, updatedAt: iso }];
+    const mockTeam = { members: [{ id: "lead", name: "Team Lead", role: "团队负责人", description: "统筹" }, { id: "content", name: "Content", role: "内容与 Listing", description: "文案" }], messages: [{ id: "m1", author: "lead", role: "团队", text: "欢迎使用团队群聊", at: iso, tags: [] }], tasks: [{ id: "t1", title: "优化主图", status: "todo", priority: "p2", assignee: "content", description: "示例任务" }], memory: [{ id: "1", at: iso, tags: ["demo"], text: "示例长期记忆" }] };
+    const mockMarket = { skills: [{ id: "listing-optimizer", name: "Alibaba Listing Optimizer", description: "优化标题与详情", installed: false }], mcp: [{ id: "sbroenne-windows", name: "sbroenne Windows MCP", action: "sbroenne", description: "桌面自动化", installed: false }], connectors: [{ id: "alibaba", name: "阿里国际站（ICBU）", status: "implemented", note: "在连接器页配置" }, { id: "shopify", name: "Shopify", status: "config", note: "仅配置/测试", fields: [{ key: "shopDomain", label: "店铺域名" }], config: {} }, { id: "amazon", name: "Amazon Seller", status: "planned", note: "规划中", fields: [{ key: "sellerId", label: "Seller ID" }], config: {} }] };
     const mockDashboard = { syncedAt: iso, products: 3, orders: 0, drafts: 1, published: 0, queuePending: 1, queueFailed: 0, errors: [], auditCount: 0, recentAudit: [], recentDrafts: mockDrafts, recentProducts: [{ id: "1001", title: "Mock Product", status: "approved" }], recentOrders: [] };
     const demo = { sessions: [
       { id: "s-current", title: "新任务", dshSessionId: "", agent: "general", createdAt: iso, updatedAt: iso, messages: [] },
@@ -1216,7 +1428,7 @@
       updateStatus: async () => ({ currentVersion: "0.4.0", downloaded: false }),
       mcpTest: async () => ({ ok: true, tools: ["ui_screenshot", "ui_click"] }),
       mcpInstallSbroenne: async () => ({ ok: true, server: { id: "mcp-sbroenne-windows", name: "sbroenne-windows", transport: "stdio", command: "C:\\Tools\\windows-mcp\\Sbroenne.WindowsMcp.exe", args: [], env: {}, enabled: true } }),
-      alibabaSchemaGet: async () => ({ ok: true, data: "<itemSchema><field name=\"title\"/></itemSchema>" }),
+      alibabaSchemaGet: async () => ({"ok":true,"data":"<itemSchema><field id=\"productTitle\" type=\"input\"><rules><rule name=\"requiredRule\" value=\"true\"/></rules></field></itemSchema>","fields":[{"id":"productTitle","name":"Product name","type":"input","required":true},{"id":"power","name":"Power","type":"singleCheck","required":true,"options":[{"value":"1","displayName":"Electricity"},{"value":"2","displayName":"Manual"}]},{"id":"ladderPrice","name":"Price","type":"multiComplex","children":[{"id":"quantity","name":"MOQ","type":"input","required":true},{"id":"price","name":"Price","type":"input","required":true}]}],"required":["productTitle","power"]}),
       alibabaSchemaAdd: async () => ({ product_id: "P-DRAFT-MOCK", biz_success: true }),
       alibabaSchemaUpdate: async () => ({ product_id: "P-MOCK", biz_success: true }),
       alibabaProductList: async () => ({ result: { total_item: 3, products: [{ id: "1001", subject: "Mock Product", status: "approved", category_id: "55" }] } }),
@@ -1234,6 +1446,23 @@
       queueEnqueue: async (payload) => { const item = { id: "q-" + Date.now(), draftId: payload.draftId, action: payload.action || "draft", status: "pending", attempts: 0, productId: "", error: "", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }; mockQueue.push(item); return item; },
       queueClear: async () => mockQueue.splice(0, mockQueue.length),
       queueRun: async () => ({ ok: true, items: mockQueue }),
+      queueRetry: async (id) => { const q = mockQueue.find(function (x) { return x.id === id; }); if (q) { q.status = "pending"; q.error = ""; q.failureKind = ""; q.attempts = 0; } return q || {}; },
+      alibabaSchemaBuild: async () => ({ ok: true, xml: "<itemSchema/>" }),
+      alibabaSchemaValues: async () => ({ ok: true, values: {} }),
+      alibabaSchemaDiff: async () => ({ ok: true, changed: false, added: 0, removed: 0, ops: [{ type: "same", text: "<itemSchema/>" }] }),
+      teamState: async () => ({ members: mockTeam.members, messages: mockTeam.messages, tasks: mockTeam.tasks, memory: mockTeam.memory, stats: { members: mockTeam.members.length, messages: mockTeam.messages.length, openTasks: mockTeam.tasks.filter(function (t) { return t.status !== "done"; }).length, doneTasks: 0, memories: mockTeam.memory.length } }),
+      teamAddMember: async (m) => { mockTeam.members.push(Object.assign({ id: "m" + Date.now(), skills: [] }, m)); return mockTeam.members[mockTeam.members.length - 1]; },
+      teamRemoveMember: async (id) => { mockTeam.members = mockTeam.members.filter(function (m) { return m.id !== id || m.id === "lead"; }); return mockTeam.members; },
+      teamPost: async (payload) => { mockTeam.messages.push({ id: "m" + Date.now(), author: payload.author || "lead", role: payload.role || "团队", text: payload.text, at: new Date().toISOString() }); return mockTeam.messages[mockTeam.messages.length - 1]; },
+      teamTaskCreate: async (payload) => { mockTeam.tasks.unshift(Object.assign({ id: "t" + Date.now(), status: "todo" }, payload)); return mockTeam.tasks[0]; },
+      teamTaskUpdate: async (payload) => { const t = mockTeam.tasks.find(function (x) { return x.id === payload.id; }); if (t) Object.assign(t, payload); return t || {}; },
+      teamMemorySave: async (payload) => { mockTeam.memory.unshift({ id: String(Date.now()), at: new Date().toISOString(), tags: payload.tags || [], text: payload.text }); return { ok: true }; },
+      teamMemorySearch: async (payload) => mockTeam.memory.filter(function (m) { return m.text.indexOf(payload.query) >= 0; }).map(function (m) { return Object.assign({ score: 1 }, m); }),
+      marketState: async () => mockMarket,
+      marketInstallSkill: async (id) => { const s = mockMarket.skills.find(function (x) { return x.id === id; }); if (s) s.installed = true; return s; },
+      marketUninstallSkill: async (id) => { const s = mockMarket.skills.find(function (x) { return x.id === id; }); if (s) s.installed = false; return s; },
+      marketSaveConnector: async (payload) => { const c = mockMarket.connectors.find(function (x) { return x.id === payload.id; }); if (c) c.config = payload; return c; },
+      marketTestConnector: async () => ({ ok: false, planned: true, error: "预览模式不连接外网" }),
       onUpdateProgress: (cb) => listeners.uprogress.push(cb),
       onAlibabaAuth: (cb) => listeners.auth.push(cb),
       minimize: () => {}, maximize: () => {}, close: () => {},

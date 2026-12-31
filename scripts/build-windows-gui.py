@@ -50,6 +50,8 @@ def main():
         shutil.copytree(ROOT / "gui", app_dir, ignore=shutil.ignore_patterns("node_modules", ".DS_Store", "*.log"))
         shutil.copy2(ROOT / "lib" / "alibaba.cjs", app_dir / "lib" / "alibaba.cjs")
         (app_dir / "lib" / "alibaba.js").write_text('module.exports = require("./alibaba.cjs");\n', encoding="utf-8")
+        shutil.copy2(ROOT / "lib" / "schema.cjs", app_dir / "lib" / "schema.cjs")
+        (app_dir / "lib" / "schema.js").write_text('module.exports = require("./schema.cjs");\n', encoding="utf-8")
         bundle_dir = stage / "resources" / "openaccio-bundle"
         bundle_dir.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / "package.json", bundle_dir / "package.json")

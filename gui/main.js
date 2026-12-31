@@ -13,6 +13,9 @@ const alibaba = require("./lib/alibaba.js");
 const library = require("./lib/library.js");
 const updates = require("./lib/updates.js");
 const ops = require("./lib/ops.js");
+const team = require("./lib/team.js");
+const market = require("./lib/marketplace.js");
+const schemaTools = require("./lib/schema.js");
 const { testMcpServer } = require("./lib/mcp-test.js");
 
 app.setName("OpenAccio");
@@ -524,23 +527,32 @@ ipcMain.handle("update:install", async () => {
     const sourceRoot = path.dirname(exe);
     const installDir = path.dirname(app.getPath("exe"));
     const batch = path.join(paths().userData, "updates", version, "apply-update.cmd");
+    const backupDir = path.join(paths().userData, "updates", version, "backup");
     const lines = [
       "@echo off",
       "setlocal",
+      "set \"BACKUP=" + backupDir + "\"",
       ":wait",
       "tasklist /FI \"PID eq " + process.pid + "\" 2>nul | find \"" + process.pid + "\" >nul",
       "if not errorlevel 1 (",
       "  timeout /t 1 /nobreak >nul",
       "  goto wait",
       ")",
-      "xcopy /E /I /Y \"" + sourceRoot + "\\*\" \"" + installDir + "\\\"",
+      "if exist \"%BACKUP%\" rmdir /S /Q \"%BACKUP%\"",
+      "xcopy /E /I /Y \"" + installDir + "\\*\" \"%BACKUP%\\\" >nul 2>nul",
+      "if errorlevel 1 goto launch",
+      "xcopy /E /I /Y \"" + sourceRoot + "\\*\" \"" + installDir + "\\\" >nul 2>nul",
+      "if errorlevel 1 (",
+      "  xcopy /E /I /Y \"%BACKUP%\\*\" \"" + installDir + "\\\" >nul 2>nul",
+      ")",
+      ":launch",
       "start \"\" \"" + path.join(installDir, "OpenAccio.exe") + "\"",
       "endlocal",
     ];
     fs.writeFileSync(batch, lines.join("\r\n") + "\r\n", "ascii");
     spawn("cmd.exe", ["/c", "start", "", "/min", batch], { detached: true, stdio: "ignore", windowsHide: true }).unref();
     setTimeout(() => app.quit(), 400);
-    return { ok: true, launching: true };
+    return { ok: true, launching: true, backupDir };
   } catch (error) {
     return { ok: false, error: String(error.message || error), fallbackPath: updateState.path || "" };
   }
@@ -583,7 +595,21 @@ ipcMain.handle("alibaba:order-list", async (_event, args = {}) => {
 ipcMain.handle("alibaba:schema-get", async (_event, args = {}) => {
   const { client } = await withAlibabaClient();
   const res = await client.schemaGet({ catId: args.catId, language: args.language || "en_US", publishType: args.publishType || "default", version: args.version || "trade.1.1" });
-  return { ok: true, data: typeof res.data === "string" ? res.data : JSON.stringify(res.data ?? res) };
+  const xml = typeof res.data === "string" ? res.data : JSON.stringify(res.data ?? res);
+  let summary = { fieldCount: 0, required: [], fields: [] };
+  try { summary = schemaTools.describeSchema(xml); } catch (error) { summary.error = String(error.message || error); }
+  return { ok: true, data: xml, fields: summary.fields || [], required: summary.required || [], fieldCount: summary.fieldCount || 0, summaryError: summary.error || "" };
+});
+ipcMain.handle("alibaba:schema-build", (_event, args = {}) => {
+  const xml = schemaTools.buildValueXml(args.fields || [], args.values || {});
+  return { ok: true, xml };
+});
+ipcMain.handle("alibaba:schema-values", (_event, args = {}) => {
+  return { ok: true, values: schemaTools.valuesFromXml(args.xml || "", args.fields || []) };
+});
+ipcMain.handle("alibaba:schema-diff", (_event, args = {}) => {
+  const diff = schemaTools.diffXml(args.oldXml || "", args.newXml || "");
+  return { ok: true, ...diff };
 });
 ipcMain.handle("alibaba:schema-add", async (_event, args = {}) => {
   const draft = args.draft !== false;
@@ -618,10 +644,10 @@ ipcMain.handle("ops:sync", async () => {
   try {
     const { client } = await withAlibabaClient();
     const res = await client.orderList({ page_size: "50" });
-    const value = res.value || res.result || res.data || res;
+    const value = res.result?.value || res.value || res.data?.value || res.data || res.result || res;
     const list = value.order_list || value.orders || [];
     orders = list.map((o) => ({ tradeId: String(o.trade_id ?? o.tradeId ?? ""), status: o.trade_status ?? o.status ?? "", createdAt: o.create_date ?? "" }));
-  } catch (error) { errors.push("订单同步失败（当前应用可能未开通订单接口）：" + String(error.message || error)); }
+  } catch (error) { errors.push("订单同步失败：" + String(error.message || error)); }
   const snapshot = { syncedAt: new Date().toISOString(), products, orders, errors };
   ops.saveSnapshot(ws, snapshot);
   return snapshot;
@@ -649,33 +675,50 @@ ipcMain.handle("drafts:save", (_event, draft) => ops.saveDraft(workspaceDir(), d
 ipcMain.handle("drafts:delete", (_event, id) => ops.deleteDraft(workspaceDir(), id));
 ipcMain.handle("queue:list", () => ops.loadQueue(workspaceDir()));
 ipcMain.handle("queue:enqueue", (_event, payload) => ops.enqueue(workspaceDir(), payload || {}));
-ipcMain.handle("queue:clear", () => { ops.saveQueue(workspaceDir(), ops.loadQueue(workspaceDir()).filter((item) => item.status === "pending" || item.status === "running")); return ops.loadQueue(workspaceDir()); });
+ipcMain.handle("queue:clear", () => { ops.saveQueue(workspaceDir(), ops.loadQueue(workspaceDir()).filter((item) => ["pending", "retrying", "running"].includes(item.status))); return ops.loadQueue(workspaceDir()); });
+ipcMain.handle("queue:retry", (_event, id) => ops.retryQueueItem(workspaceDir(), id));
 ipcMain.handle("queue:run", async (_event, args = {}) => {
   const ws = workspaceDir();
   const items = ops.loadQueue(ws);
   let client;
   try { client = (await withAlibabaClient()).client; } catch (error) { return { ok: false, error: String(error.message || error), items }; }
-  for (const item of items.filter((x) => x.status === "pending")) {
-    if (item.action === "publish" && args.confirmationText !== "PUBLISH") { ops.updateQueueItem(ws, item.id, { status: "failed", error: "缺少发布确认" }); continue; }
-    if (item.action === "update" && !["PUBLISH", "UPDATE"].includes(args.confirmationText)) { ops.updateQueueItem(ws, item.id, { status: "failed", error: "缺少更新确认" }); continue; }
+  const runnable = items.filter((x) => x.status === "pending" || (x.status === "retrying" && (!x.nextRetryAt || Date.parse(x.nextRetryAt) <= Date.now())));
+  for (const item of runnable) {
+    if (item.action === "publish" && args.confirmationText !== "PUBLISH") { ops.recordQueueFailure(ws, item.id, new Error("缺少发布确认")); continue; }
+    if (item.action === "update" && !["PUBLISH", "UPDATE"].includes(args.confirmationText)) { ops.recordQueueFailure(ws, item.id, new Error("缺少更新确认")); continue; }
     const draft = ops.loadDrafts(ws).find((d) => d.id === item.draftId);
-    if (!draft) { ops.updateQueueItem(ws, item.id, { status: "failed", error: "草稿不存在" }); continue; }
-    ops.updateQueueItem(ws, item.id, { status: "running", attempts: Number(item.attempts || 0) + 1, error: "" });
+    if (!draft) { ops.recordQueueFailure(ws, item.id, new Error("草稿不存在")); continue; }
+    ops.updateQueueItem(ws, item.id, { status: "running", attempts: Number(item.attempts || 0) + 1, retryCount: Number(item.attempts || 0) + 1, error: "", nextRetryAt: "" });
     try {
       let res;
       if (item.action === "update") res = await client.schemaUpdate({ catId: draft.catId, xml: draft.xml, productId: draft.productId, language: draft.language || "en_US", publishType: draft.publishType || "default", version: draft.version || "trade.1.1" });
       else res = await client.schemaAdd({ catId: draft.catId, xml: draft.xml, language: draft.language || "en_US", publishType: draft.publishType || "default", version: draft.version || "trade.1.1", draft: item.action !== "publish" });
       const productId = String(res.product_id ?? res.data?.product_id ?? draft.productId ?? "");
       ops.patchDraft(ws, draft.id, { productId, status: item.action === "publish" ? "submitted" : item.action === "update" ? "updated" : "draft", lastError: "" });
-      ops.updateQueueItem(ws, item.id, { status: "done", productId, error: "" });
+      ops.updateQueueItem(ws, item.id, { status: "done", productId, error: "", failureKind: "", userMessage: "", nextRetryAt: "" });
       ops.appendAudit(ws, "alibaba.queue." + item.action, { draftId: draft.id, productId, action: item.action });
     } catch (error) {
-      ops.updateQueueItem(ws, item.id, { status: "failed", error: String(error.message || error) });
+      ops.recordQueueFailure(ws, item.id, error);
       ops.patchDraft(ws, draft.id, { lastError: String(error.message || error) });
     }
   }
   return { ok: true, items: ops.loadQueue(ws) };
 });
+
+// ------------------------------------------------------------ IPC: 团队 / 市场
+ipcMain.handle("team:state", () => team.teamState(workspaceDir()));
+ipcMain.handle("team:member-add", (_event, payload) => team.addMember(workspaceDir(), payload || {}));
+ipcMain.handle("team:member-remove", (_event, id) => team.removeMember(workspaceDir(), String(id || "")));
+ipcMain.handle("team:post", (_event, payload) => team.postMessage(workspaceDir(), payload || {}));
+ipcMain.handle("team:task-create", (_event, payload) => team.createTask(workspaceDir(), payload || {}));
+ipcMain.handle("team:task-update", (_event, payload = {}) => team.updateTask(workspaceDir(), String(payload.id || ""), payload || {}));
+ipcMain.handle("team:memory-save", (_event, payload) => team.saveMemory(workspaceDir(), payload || {}));
+ipcMain.handle("team:memory-search", (_event, payload = {}) => team.searchMemory(workspaceDir(), payload.query || "", payload.limit || 5));
+ipcMain.handle("market:state", () => market.marketState(workspaceDir(), readMcp() || []));
+ipcMain.handle("market:install-skill", (_event, id) => market.installSkill(workspaceDir(), String(id || "")));
+ipcMain.handle("market:uninstall-skill", (_event, id) => market.uninstallSkill(workspaceDir(), String(id || "")));
+ipcMain.handle("market:save-connector", (_event, payload = {}) => market.saveConnector(workspaceDir(), String(payload.id || ""), payload || {}));
+ipcMain.handle("market:test-connector", async (_event, payload = {}) => market.testConnector(workspaceDir(), String(payload.id || ""), process.env));
 
 // ------------------------------------------------------------ IPC: 对话
 ipcMain.handle("chat:send", async (_event, payload) => {

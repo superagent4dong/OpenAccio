@@ -34,7 +34,8 @@ const server = http.createServer((req, res) => {
     const expected = signSync(withoutSign);
     if (params.sign !== expected) return json(res, { code: "InvalidSignature", message: "bad sign" }, 400);
     if (params.method === "alibaba.icbu.photobank.upload") {
-      return json(res, { alibaba_icbu_photobank_upload_response: { url: "https://img.example/1.jpg", image_id: "img-1" } });
+      if (!params.file_name) return json(res, { error_response: { code: "MissingParameter", msg: "file_name required" } });
+      return json(res, { alibaba_icbu_photobank_upload_response: { file_name: params.file_name, file_id: "img-1", photobank_url: "https://img.example/1.jpg" } });
     }
     return json(res, { code: "404", message: "unknown sync method" }, 404);
   }
@@ -44,6 +45,7 @@ const server = http.createServer((req, res) => {
   if (params.app_key !== "app-key") return json(res, { error_response: { code: "InvalidAppKey", msg: "bad app" } }, 400);
   if (api === "/auth/token/create") {
     if (params.code !== "good-code") return json(res, { error_response: { code: "InvalidCode", msg: "bad code" } });
+    if (params.redirect_uri !== "https://www.alibaba.com") return json(res, { error_response: { code: "MissingParameter", msg: "redirect_uri required" } });
     return json(res, { access_token: "access-1", refresh_token: "refresh-1", expires_in: 3600, refresh_expires_in: 86400, account: "test-account", user_info: { seller_id: "seller-1", loginId: "tester" } });
   }
   if (api === "/auth/token/refresh") {
@@ -52,13 +54,17 @@ const server = http.createServer((req, res) => {
   }
   if (params.access_token !== "access-1" && params.access_token !== "access-2") return json(res, { error_response: { code: "InvalidAccessToken", msg: "no token" } }, 401);
   if (api === "alibaba.icbu.product.list") {
-    return json(res, { result: { total_item: 2, curr_page: 1, page_size: 20, products: [{ id: "1001", subject: "Product A", status: "approved", category_id: "55", gmt_modified: "2026-12-01" }, { id: "1002", subject: "Product B", status: "draft", category_id: "55" }] } });
+    return json(res, { total_item: 2, current_page: 1, page_size: 20, products: [{ id: 1001, product_id: "P-1001", subject: "Product A", status: "approved", category_id: "55", gmt_modified: "2026-12-01" }, { id: 1002, product_id: "P-1002", subject: "Product B", status: "draft", category_id: "55" }] });
   }
-  if (api === "alibaba.icbu.product.get") return json(res, { product_info: { basic_info: { product_id: params.product_id, title: "Product A", status: "approved", audit_status: "passed" } } });
+  if (api === "alibaba.icbu.product.get") return json(res, { product: { product_id: params.product_id, subject: "Product A", status: "approved", audit_status: "passed" } });
 
-  if (api === "/alibaba/order/list") return json(res, { value: { total_count: 1, order_list: [{ trade_id: "T1", trade_status: "wait_seller_send", create_date: "2026-12-01" }] } });
-  if (api === "/alibaba/order/get") return json(res, { value: { trade_id: params.e_trade_id, trade_status: "wait_seller_send" } });
-  if (api === "alibaba.icbu.category.get.new") return json(res, { data: [{ category_id: "55", category_name: "Bottles", level: 1, leaf_category: true }] });
+  if (api === "alibaba.seller.order.list") {
+    let query = {}; try { query = JSON.parse(params.param_trade_ecology_order_list_query || "{}"); } catch {}
+    if (query.role !== "seller") return json(res, { error_response: { code: "MissingParameter", msg: "role required" } });
+    return json(res, { result: { success: true, value: { total_count: 1, order_list: [{ trade_id: "T1", trade_status: "wait_seller_send", create_date: { timestamp: 1798687335000, format_date: "2026-12-30" } }] } } });
+  }
+  if (api === "alibaba.seller.order.get") { if (!params.e_trade_id) return json(res, { error_response: { code: "MissingParameter", msg: "e_trade_id required" } }); return json(res, { result: { success: true, value: { trade_id: params.e_trade_id, trade_status: "wait_seller_send" } } }); }
+  if (api === "alibaba.icbu.category.get.new") return json(res, { category: { category_id: params.cat_id || 0, name: "Bottles", level: 1, leaf_category: true, child_ids: [] } });
   if (api === "alibaba.icbu.category.attribute.get") return json(res, { data: { attributes: [{ id: "1", name: "Material", required: true }] } });
   if (api === "alibaba.icbu.product.schema.get") return json(res, { data: "<itemSchema><field name=\"title\"/></itemSchema>" });
   if (api === "alibaba.icbu.product.schema.add.draft") return json(res, { product_id: "P-DRAFT-1", biz_success: true });
@@ -77,13 +83,13 @@ const syncBase = `http://127.0.0.1:${port}/sync`;
   assert.ok(url.includes("response_type=code"));
   assert.ok(url.includes("client_id=app-key"));
   assert.ok(url.includes("state=xyz"));
-  assert.ok(url.includes("sp=icbu"));
+  assert.ok(!url.includes("sp="));
   assert.ok(url.includes("force_auth=true"));
   assert.ok(isExpiring({ accessToken: "x", expiresAt: Date.now() + 10000 }));
   assert.equal(isExpiring({ accessToken: "x", expiresAt: Date.now() + 3600000 }), false);
 }
 
-const client = new AlibabaClient({ appKey: "app-key", appSecret: SECRET, apiBase, syncBase });
+const client = new AlibabaClient({ appKey: "app-key", appSecret: SECRET, redirectUri: "https://www.alibaba.com", apiBase, syncBase });
 const tokens = await client.createToken("good-code");
 assert.equal(tokens.accessToken, "access-1");
 assert.equal(tokens.refreshToken, "refresh-1");
@@ -91,21 +97,21 @@ assert.equal(tokens.account, "test-account");
 assert.equal(tokens.sellerId, "seller-1");
 const refreshed = await client.refreshToken("refresh-1");
 assert.equal(refreshed.accessToken, "access-2");
-const authed = new AlibabaClient({ appKey: "app-key", appSecret: SECRET, accessToken: "access-1", apiBase, syncBase });
+const authed = new AlibabaClient({ appKey: "app-key", appSecret: SECRET, accessToken: "access-1", redirectUri: "https://www.alibaba.com", apiBase, syncBase });
 const list = await authed.productList({ current_page: "1", page_size: "20" });
-assert.equal(list.result.total_item, 2);
-assert.equal((await authed.productGet("1001")).product_info.basic_info.title, "Product A");
+assert.equal(list.total_item, 2);
+assert.equal((await authed.productGet("1001")).product.subject, "Product A");
 assert.equal((await authed.productStatus("1001")).data.status, "approved");
-assert.equal((await authed.orderList({ page_size: "20" })).value.order_list[0].trade_id, "T1");
-assert.equal((await authed.orderGet("T1")).value.trade_id, "T1");
-assert.equal((await authed.categoryGet()).data[0].category_name, "Bottles");
+assert.equal((await authed.orderList({ page_size: "20" })).result.value.order_list[0].trade_id, "T1");
+assert.equal((await authed.orderGet("T1")).result.value.trade_id, "T1");
+assert.equal((await authed.categoryGet()).category.name, "Bottles");
 assert.ok((await authed.schemaGet({ catId: "55" })).data.includes("itemSchema"));
 assert.equal((await authed.schemaAdd({ catId: "55", xml: "<itemSchema/>", draft: true })).product_id, "P-DRAFT-1");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "alibaba-file-"));
 const imagePath = path.join(tmp, "a.png");
 fs.writeFileSync(imagePath, Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
 const image = await authed.uploadImage({ filePath: imagePath });
-assert.equal(image.url, "https://img.example/1.jpg");
+assert.equal(image.photobank_url, "https://img.example/1.jpg");
 
 // ---- Agent 工具（配置环境变量）
 const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "alibaba-ws-"));
@@ -125,11 +131,11 @@ assert.equal(call("alibaba_status").configured, true);
 assert.equal(call("alibaba_status").authorized, true);
 const productList = await call("alibaba_product_list", { page_size: 10 });
 assert.equal(productList.total, 2);
-assert.equal(productList.products[0].id, "1001");
+assert.equal(productList.products[0].id, 1001);
 const orders = await call("alibaba_order_list", { page_size: 10 });
 assert.equal(orders.orders[0].tradeId, "T1");
 const cats = await call("alibaba_category_get", { cat_id: "0" });
-assert.equal(cats.categories[0].category_name, "Bottles");
+assert.equal(cats.categories[0].name, "Bottles");
 const attrs = await call("alibaba_category_attributes", { cat_id: "55" });
 assert.equal(attrs.attributes[0].name, "Material");
 const schema = await call("alibaba_schema_get", { cat_id: "55" });
