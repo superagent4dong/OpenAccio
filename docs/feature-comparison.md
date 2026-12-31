@@ -6,6 +6,7 @@
 
 | # | 模块 / 能力 | accio work（v0.44.2） | OpenAccio | 状态 | 差异说明 |
 |---|---|---|---|---|---|
+| 0 | 桌面 UI | Electron 桌面界面（侧栏/会话/派活/任务/渠道/资料库） | Electron 桌面界面（左侧导航、派活输入卡、专家切换、推荐卡片、会话与自动任务页） | ✅ | 视觉结构仿照 accio work；部分页面为占位 |
 | 1 | 运行时/桌面 | Electron（Win x64 / macOS arm64+x64） | Node ≥20.11 + DSH（**仅 Windows 10/11 x64**；headless CLI / Web GUI） | ✅ | 不做 Electron；开源版只面向 Windows |
 | 2 | 账号/登录 | 阿里 OAuth、多账号切换、配额/计费 | 环境变量 `DEEPSEEK_API_KEY`（DSH provider） | 🟡 | 无账号体系、配额与计费 |
 | 3 | 模型切换 | 每 Agent 可选 Gemini/GPT-4o/Claude/Qwen 等（云端目录） | DSH 已配置的模型路由（DeepSeek / 兼容 provider） | 🟡 | 无云端模型目录与每 Agent 模型 UI |

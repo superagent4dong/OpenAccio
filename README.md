@@ -1,7 +1,7 @@
 # OpenAccio
 
 > 以 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）为基座的开源版“accio work”：面向电商卖家的 AI 业务团队。
-> **目标平台：Windows 10/11 x64（PowerShell）**。Linux/macOS 仅作开发回归环境，不是发布目标。
+> **目标平台：Windows 10/11 x64**（Electron 桌面版 + 可选 CLI）。Linux/macOS 仅作开发回归环境，不是发布目标。
 > 非官方项目，与 Accio / 阿里巴巴无关联。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -10,7 +10,7 @@
 
 OpenAccio 复刻了 accio work 的产品骨架——多 Agent 团队、技能、定时任务、记忆、选品/供应商/上架/报告工作流——但把运行基座换成 **DeepSeek Harness**：
 
-- **只面向 Windows**：不用 Electron 桌面壳；用 DSH 的 headless CLI 与 Web GUI，DSH 在 Windows 上自动使用 PowerShell 作为 shell 工具。
+- **只面向 Windows**：提供类似 accio work 的 Electron 桌面界面；底层用 DSH 的 headless JSON 流驱动，DSH 在 Windows 上自动使用 PowerShell 作为 shell 工具。
 - **不再依赖阿里云网关**：模型由 DSH 的 provider 配置决定（默认 DeepSeek API Key）。
 - **数据本地化**：所有业务数据落在工作区 `.openaccio/`（JSON / Markdown），零外部数据库。
 - **Agent 工具复用 DSH**：文件、PowerShell、web、subagent、agent-team、skills、MCP、goal、compaction 等全部沿用 DSH。
@@ -25,42 +25,33 @@ OpenAccio 复刻了 accio work 的产品骨架——多 Agent 团队、技能、
 | **OpenAccio 新增** | `openaccio` DSH bundle（`cordis.patch.yml` + Host 插件）、20 个 `accio_*` 工具、业务提示词段、`openaccio` CLI（`init/status/tools/run/tick/demo/doctor`）、DSH profile 注册脚本（Windows junction）、本地数据层（`.openaccio/`）、示例技能、离线/在线测试 |
 | **替换掉 accio work 的实现** | Electron 桌面壳 → DSH headless/Web（Windows）；阿里 Phoenix 网关 → DSH provider；阿里 OAuth → API Key；Hono 本地网关 → DSH 插件/工具 API；SQLite 多库 → DSH 会话 + JSON/Markdown；自研定时调度 → `openaccio tick`（Windows 任务计划触发）；自研 Team → DSH subagent/agent-team + `accio_task_*` |
 
-## 环境要求（Windows）
+## 下载桌面版（Windows，推荐）
 
-- **Windows 10（1909+）/ Windows 11 x64**，PowerShell 5.1 或更高（settings 中已含 DSH 的 PowerShell 工具链）
-- **Node.js ≥ 20.11**（`node -v` 确认）
-- **DSH 0.4.0-rc.1**（`npm i -g @deepseek-ai/dsh`，或使用已有 DSH ≥ 0.4.x；`dsh --version` 确认）
-- 一个 DeepSeek API Key（用于 `openaccio run`；离线测试不需要）
-- 需要 `git`（`git --version` 确认）
+1. 到 [Releases](../../releases) 下载 **`OpenAccio-0.2.0-windows-x64.zip`**（约 184MB）并解压。
+2. 双击 **`OpenAccio.exe`**。
+3. 首次启动会出现设置页：填写 **DeepSeek API Key** → 确认工作目录 → 点击 **「一键安装运行时」**（需联网，下载 DSH 依赖约 800MB，通常 1-3 分钟）。
+4. 安装完成后即可在界面里派活；所有数据保存在工作目录的 `.openaccio/`。
 
-## 从 Release 安装（Windows，推荐）
+![OpenAccio 桌面版](docs/screenshot-home.png)
 
-1. 到 [Releases](../../releases) 下载 `OpenAccio-0.1.0-windows.zip` 并解压。
-2. 在解压目录打开 PowerShell，执行：
+桌面版特性：
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\install.ps1
-```
+- 左侧导航：新任务 / 专家 / 插件 / 自动任务 / 设计 / 手机遥控电脑 / 采购 / 资料库 / 消息渠道 / 更多
+- 专家与专家团切换；历史会话；推荐标签与卡片；工具调用状态卡片
+- 自动任务列表（读取工作区 `automations.json`，可开关）
+- 资料库（交付物与本地技能）
+- 设置：API Key、工作目录、权限模式、AI 运行时状态；安装日志内嵌在设置页
+- 对话由 DSH headless 流式驱动（`--json`），支持会话续聊；角色提示词按专家注入
 
-可选参数：
+环境要求：**Windows 10（1909+）/ Windows 11 x64**、联网（仅首次安装运行时）、一个 DeepSeek API Key。**不需要预装 Node.js、不需要 PowerShell、不需要管理员权限**。
 
-- `-InstallDir D:\OpenAccio`：安装目录（默认 `%LOCALAPPDATA%\OpenAccio`）
-- `-Workspace D:\OpenAccio\demo-workspace`：工作区目录（默认 `<安装目录>\demo-workspace`）
-- `-SkipDshInstall`：已手动装好 `dsh` 时跳过自动安装
-- `-SkipTest`：跳过 `npm test` 自检
+> 桌面版内置 Node 22.23.2 运行时与 `resources/openaccio-bundle`；首次安装的 DSH 位于 `%APPDATA%\OpenAccio\runtime\`。
 
-安装脚本会：检查 Node.js（≥20.11）→ 检查/安装 `@deepseek-ai/dsh@0.4.0-rc.1` → 复制文件到安装目录 → 运行 `npm test` → 执行 `openaccio init` → 把安装目录加入用户 PATH。
+## 命令行版快速开始（可选）
 
-3. **新开一个 PowerShell 窗口**，然后：
+命令行版需要 Node.js ≥ 20.11、DSH 0.4.0-rc.1 与 `git`（v0.1.0 Release 提供 `install.ps1` 安装方式）。
 
-```powershell
-$env:DEEPSEEK_API_KEY = "sk-..."
-openaccio run --dir "$env:LOCALAPPDATA\OpenAccio\demo-workspace" "先读取我的业务档案，登记一个 Shopify 店铺，并创建一条负责人为 ops 的任务"
-```
-
-> 不需要管理员权限；不需要 WSL。若 PowerShell 拦截 `npm.ps1`，用 `npm.cmd`。
-
-## 快速开始（PowerShell，克隆后照做即可）
+### 命令行版从源码运行
 
 ```powershell
 # 1) 获取代码（无需 npm install：本包零运行时依赖）
@@ -168,6 +159,9 @@ OpenAccio/
 
 ## 验证记录
 
+- **桌面版**：界面用无头 Chrome 渲染 + CDP 驱动验证（导航 10 项、专家卡 5 个、发送消息、工具卡片、会话保存）；Windows 便携包用 7z 完整性校验，主进程语法检查通过。**Windows 真机待验**。
+- **桌面版打包**：Electron 45.8.3 + Node 22.23.2 + OpenAccio bundle，产物约 184MB。
+
 - 开发回归环境：Linux x86_64 · Node v24.24.0 · DSH 0.4.0-rc.1 · 2026-12-31（目标平台 Windows；Windows 真机待验）。
 - **离线**：`npm test` 通过（unit / tools / 14 步 demo）。
 - **在线**：`DEEPSEEK_API_KEY=... npm run test:e2e` 通过——真实 DSH headless 在 12–13 秒内调用 `accio_profile_update` 与 `accio_task_create` 并落盘（`profile.brandName=E2E Brand`，任务已创建）。
@@ -179,7 +173,9 @@ OpenAccio/
 - 连接器只做本地注册表，不调用 Shopify/Amazon 等平台 API；无 IM 渠道、无图片/视频生成、无浏览器 CDP 接管、无云同步与配额。
 - 选品/供应商评分是确定性算法（输入驱动），不接实时市场数据。
 - 无桌面托盘与设备配对；自动化依赖本机 `openaccio tick`（Windows 任务计划程序触发）。
-- 目标平台仅 Windows 10/11 x64；Windows 真机验收尚未完成（见上文「已验证/未验证」）。
+- 目标平台仅 Windows 10/11 x64；桌面版与 CLI 的 Windows 真机验收尚未完成。
+- 桌面版首次安装 DSH 依赖需要网络；若 npm 安装失败，设置页会显示日志。
+- 桌面版部分页面为占位（手机遥控电脑、消息渠道、图片/视频生成）。
 - 详细清单见 [docs/feature-comparison.md](docs/feature-comparison.md)。
 
 ## License

@@ -1,0 +1,656 @@
+(function () {
+  "use strict";
+
+  const api = window.openaccio || createMockApi();
+
+  const AGENTS = [
+    { id: "general", name: "国际站生意助手", badge: "国际站生意助手", desc: "通用电商任务：选品、运营、客服、数据整理" },
+    { id: "lead", name: "团队负责人", badge: "团队负责人", desc: "拆解任务、创建任务卡、指挥专家团协作" },
+    { id: "sourcing", name: "选品专家", badge: "选品专家", desc: "商品评分、供应商对比、选品结论" },
+    { id: "content", name: "内容与上架专家", badge: "内容与上架专家", desc: "Listing 草稿、卖点提炼、关键词" },
+    { id: "service", name: "客服与运营专家", badge: "客服与运营专家", desc: "任务跟进、店铺检查、日常简报" },
+  ];
+
+  const NAV = [
+    { id: "new", label: "新任务", icon: "plus" },
+    { id: "agents", label: "专家", icon: "users", badge: "上新" },
+    { id: "plugins", label: "插件", icon: "plug" },
+    { id: "automations", label: "自动任务", icon: "clock" },
+    { id: "design", label: "设计", icon: "pen" },
+    { id: "phone", label: "手机遥控电脑", icon: "phone" },
+    { id: "sourcing", label: "采购", icon: "cart" },
+    { id: "library", label: "资料库", icon: "book" },
+    { id: "channels", label: "消息渠道", icon: "message" },
+    { id: "more", label: "更多", icon: "more" },
+  ];
+
+  const TABS = [
+    { id: "daily", label: "每日推荐" },
+    { id: "market", label: "市场洞察" },
+    { id: "shop", label: "店铺分析" },
+    { id: "listing", label: "发品" },
+    { id: "service", label: "客户接待" },
+    { id: "image", label: "图片处理" },
+    { id: "video", label: "视频" },
+  ];
+
+  const SUGGESTIONS = {
+    daily: [
+      "提升我的店铺星等级",
+      "找今天值得跟进的咖啡包装供应商",
+      "找 3 个值得小批量试卖的新品",
+      "看懂店铺最近的一个变化",
+      "圈出今天最值得跟进的买家",
+      "找一个能改善买家接待的动作",
+    ],
+    market: [
+      "看看我这个品类本周的市场趋势",
+      "总结一下竞争对手最近的新品",
+      "哪些关键词的搜索量在上涨？",
+    ],
+    shop: [
+      "生成本周店铺经营简报",
+      "检查哪些商品需要补库存",
+      "找出转化率最低的三个商品",
+    ],
+    listing: [
+      "给一个新品写 Listing 草稿",
+      "优化现有商品标题和五点描述",
+      "生成一套英文关键词",
+    ],
+    service: [
+      "整理今天需要回复的买家消息",
+      "起草一条催付话术",
+      "找出售后风险最高的订单",
+    ],
+    image: [
+      "给商品主图写一个拍摄脚本",
+      "整理商品卖点，准备做图",
+    ],
+    video: [
+      "写一个 15 秒商品短视频脚本",
+      "列出视频拍摄需要的镜头清单",
+    ],
+  };
+
+  const ICONS = {
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+    plug: '<path d="M9 2v6M15 2v6M7 8h10v3a5 5 0 0 1-10 0z"/><path d="M12 16v6"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    pen: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+    phone: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>',
+    cart: '<circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2 3h3l2.4 11.2a2 2 0 0 0 2 1.6h8.2a2 2 0 0 0 2-1.6L21 7H6"/>',
+    book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
+    message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+    more: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
+    gift: '<rect x="3" y="8" width="18" height="4"/><path d="M12 8v13M5 12v9h14v-9"/><path d="M12 8c-1.5-3-6-3-6 0M12 8c1.5-3 6-3 6 0"/>',
+    folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/>',
+    send: '<path d="M12 19V5M5 12l7-7 7 7"/>',
+    chevron: '<path d="M6 9l6 6 6-6"/>',
+    right: '<path d="M9 6l6 6-6 6"/>',
+    arrow: '<path d="M7 17L17 7M9 7h8v8"/>',
+    close: '<path d="M18 6L6 18M6 6l12 12"/>',
+    minimize: '<path d="M5 12h14"/>',
+    maximize: '<rect x="5" y="5" width="14" height="14" rx="1.5"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+    sparkle: '<path d="M12 3l1.7 5.2L19 10l-5.3 1.8L12 17l-1.7-5.2L5 10l5.3-1.8z"/>',
+    stop: '<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/>',
+    check: '<path d="M20 6L9 17l-5-5"/>',
+  };
+
+  function icon(name, size) {
+    const s = size || 16;
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[name] || "") + '</svg>';
+  }
+
+  function avatarSvg(agentId, size) {
+    const colors = { general: "#f08a24", lead: "#5b8def", sourcing: "#17a673", content: "#9254de", service: "#e06666" };
+    const bg = colors[agentId] || "#f08a24";
+    const s = size || 32;
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 64 64" aria-hidden="true"><rect x="3" y="3" width="58" height="58" rx="18" fill="' + bg + '"/><rect x="15" y="20" width="34" height="24" rx="9" fill="#ffffff" opacity=".94"/><circle cx="25" cy="31" r="3.2" fill="#263238"/><circle cx="39" cy="31" r="3.2" fill="#263238"/><path d="M28 38c2.4 2 5.6 2 8 0" stroke="#263238" stroke-width="2.2" fill="none" stroke-linecap="round"/><path d="M23 15l-5-4M41 15l5-4" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" opacity=".85"/></svg>';
+  }
+
+  const state = {
+    version: "0.2.0",
+    platform: "win32",
+    config: { apiKey: "", workspace: "", permission: "full", agent: "general", agentMode: "expert", totalTokens: 0, model: "auto" },
+    runtime: { ready: false, kind: "missing" },
+    workspaceInfo: { brandName: "", automations: [], artifacts: [], skills: [], stores: 0, tasks: 0, workspace: "" },
+    sessions: [],
+    currentSessionId: null,
+    view: "chat",
+    activeTab: "daily",
+    draft: "",
+    busy: false,
+    modal: null,
+    modalError: "",
+    runtimeInstalling: false,
+    runtimeLog: "",
+    thinking: "",
+    showAllSessions: false,
+  };
+
+  function uid(prefix) { return prefix + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7); }
+  function nowIso() { return new Date().toISOString(); }
+  function esc(value) {
+    return String(value == null ? "" : value)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replaceAll(String.fromCharCode(39), "&#39;");
+  }
+  function formatNumber(n) { return Number(n || 0).toLocaleString("en-US"); }
+  function basename(p) { const parts = String(p || "").split(/[\\/]/).filter(Boolean); return parts.length ? parts[parts.length - 1] : "工作区"; }
+  function relTime(iso) {
+    const t = Date.parse(iso);
+    if (!Number.isFinite(t)) return "";
+    const m = Math.max(0, Math.floor((Date.now() - t) / 60000));
+    if (m < 1) return "刚刚";
+    if (m < 60) return m + "m";
+    const h = Math.floor(m / 60);
+    if (h < 24) return h + "h";
+    const d = Math.floor(h / 24);
+    if (d < 30) return d + "d";
+    return Math.floor(d / 30) + "mo";
+  }
+  function agentById(id) { return AGENTS.find((a) => a.id === id) || AGENTS[0]; }
+  function currentSession() { return state.sessions.find((s) => s.id === state.currentSessionId) || null; }
+  function scheduleText(s) {
+    if (!s) return "未设置";
+    if (s.kind === "interval") return "每 " + s.minutes + " 分钟";
+    if (s.kind === "daily") return "每天 " + s.time;
+    if (s.kind === "cron") return "cron " + s.expression;
+    return String(s.kind);
+  }
+  function permissionLabel() { return state.config.permission === "workspace" ? "工作区写入" : "完全访问"; }
+  function md(text) {
+    const blocks = [];
+    let s = esc(text || "").replace(/```([\s\S]*?)```/g, function (_m, code) { blocks.push(code); return "\u0000" + (blocks.length - 1) + "\u0000"; });
+    s = s.replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/\n/g, "<br>");
+    return s.replace(/\u0000(\d+)\u0000/g, function (_m, i) { return "<pre><code>" + blocks[Number(i)] + "</code></pre>"; });
+  }
+
+  async function persist() {
+    try { await api.saveSessions({ sessions: state.sessions }); } catch { /* ignore */ }
+  }
+  async function saveConfig(patch) {
+    state.config = { ...state.config, ...patch };
+    try { const res = await api.setConfig(patch); state.config = res.config; if (res.workspaceInfo) state.workspaceInfo = res.workspaceInfo; } catch { /* ignore */ }
+  }
+  function createSession() {
+    const s = { id: uid("s"), title: "新任务", dshSessionId: "", agent: state.config.agent, createdAt: nowIso(), updatedAt: nowIso(), messages: [] };
+    state.sessions.unshift(s);
+    state.currentSessionId = s.id;
+    return s;
+  }
+  async function newTask() {
+    createSession();
+    state.view = "chat";
+    state.modal = null;
+    state.draft = "";
+    await persist();
+    render();
+    focusComposer();
+  }
+  function focusComposer() { const ta = document.querySelector(".composer textarea"); if (ta) ta.focus(); }
+
+  function sidebarHtml() {
+    const sessions = [...state.sessions].sort((a, b) => Date.parse(b.updatedAt || 0) - Date.parse(a.updatedAt || 0));
+    const list = state.showAllSessions ? sessions : sessions.slice(0, 5);
+    const automations = (state.workspaceInfo.automations || []).slice(0, 3);
+    return '<aside class="sidebar">' +
+      '<div class="brand-row"><div class="brand-logo">' + icon("sparkle", 17) + '</div><div class="brand-name">OpenAccio</div><div class="brand-spacer"></div><button class="icon-btn" data-action="open-settings" title="设置">' + icon("settings", 16) + '</button></div>' +
+      '<div class="nav">' + NAV.map((item) => {
+        const active = item.id !== "new" && state.view === item.id;
+        return '<button class="nav-item' + (active ? " active" : "") + '" data-action="nav" data-view="' + item.id + '">' + icon(item.icon, 16) + '<span class="nav-label">' + item.label + '</span>' + (item.badge ? '<span class="nav-badge">' + item.badge + '</span>' : "") + '</button>';
+      }).join("") + '</div>' +
+      '<div class="mode-tabs"><button class="mode-tab' + (state.config.agentMode === "expert" ? " active" : "") + '" data-action="mode" data-mode="expert">专家</button><button class="mode-tab' + (state.config.agentMode === "team" ? " active" : "") + '" data-action="mode" data-mode="team">专家团</button></div>' +
+      '<div class="side-scroll">' +
+        '<div class="side-section"><span>自动任务</span><button data-action="nav" data-view="automations" title="查看全部">+</button></div>' +
+        (automations.length ? automations.map((a) => '<button class="auto-row" data-action="nav" data-view="automations">' + (a.enabled ? '<span class="auto-dot"></span>' : '<span class="auto-dot" style="background:#c9d6cf"></span>') + '<span class="auto-name">' + esc(a.name) + '</span></button>').join("") : '<div class="auto-row" style="color:#9aa8a1">暂无自动任务</div>') +
+        '<div class="group-title"><span class="avatar-dot"></span> Accio 助手</div>' +
+        (list.length ? list.map((s) => '<button class="session-row' + (s.id === state.currentSessionId ? " active" : "") + '" data-action="session" data-id="' + s.id + '"><span class="session-title">' + esc(s.title || "新任务") + '</span><span class="session-time">' + relTime(s.updatedAt) + '</span></button>').join("") : '<div class="session-row" style="color:#9aa8a1">还没有会话</div>') +
+        (sessions.length > 5 ? '<button class="expand-link" data-action="toggle-sessions">' + (state.showAllSessions ? "收起" : "展开") + '</button>' : "") +
+      '</div>' +
+      '<div class="user-card"><div class="user-avatar">O</div><div class="user-meta"><div class="user-name">本地用户</div><div class="user-sub">本地工作区 · 所有者</div></div><div class="user-icons"><span title="通知">' + icon("message", 15) + '</span><span title="设置">' + icon("settings", 15) + '</span></div></div>' +
+      '</aside>';
+  }
+
+  function topbarHtml() {
+    return '<div class="topbar">' +
+      '<button class="top-chip" data-action="open-settings" title="累计 tokens">' + icon("gift", 15) + '<span>' + formatNumber(state.config.totalTokens) + '</span></button>' +
+      '<div class="win-controls">' +
+        '<button class="win-btn" data-action="minimize" title="最小化">' + icon("minimize", 14) + '</button>' +
+        '<button class="win-btn" data-action="maximize" title="最大化">' + icon("maximize", 13) + '</button>' +
+        '<button class="win-btn close" data-action="close" title="关闭">' + icon("close", 14) + '</button>' +
+      '</div></div>';
+  }
+
+  function folderRowsHtml() {
+    const brand = state.workspaceInfo.brandName || basename(state.config.workspace);
+    return '<div class="folder-row"><button class="folder-btn" data-action="choose-workspace">' + icon("folder", 14) + ' 选择文件夹</button><span class="linked">已关联 <b>' + esc(brand) + '</b></span></div>' +
+      '<div class="workdir-row"><button class="workdir" data-action="choose-workspace" title="' + esc(state.config.workspace) + '">' + icon("folder", 14) + '<span>在此切换工作目录</span>' + icon("chevron", 12) + '</button><span class="smart">' + icon("sparkle", 14) + ' 智能接待</span></div>';
+  }
+
+  function composerHtml() {
+    const agent = agentById(state.config.agent);
+    const canSend = state.draft.trim() !== "" && !state.busy;
+    return '<div class="composer"><textarea placeholder="给 ' + esc(agent.name) + ' 派活，它能胜任大部分日常任务。输入 “/” 唤起快捷选项 · 输入 “@” 引用文件">' + esc(state.draft) + '</textarea>' +
+      '<div class="composer-bar">' +
+        '<button class="icon-btn" data-action="new-task" title="新任务">' + icon("plus", 17) + '</button>' +
+        '<button class="chip agent-chip" data-action="nav" data-view="agents"><span class="mini-avatar">' + avatarSvg(agent.id, 20) + '</span><span>' + esc(agent.name) + '</span>' + icon("chevron", 11) + '</button>' +
+        '<button class="chip" data-action="toggle-permission" title="点击切换权限">' + permissionLabel() + ' ' + icon("chevron", 11) + '</button>' +
+        '<div class="spacer"></div>' +
+        '<button class="chip" data-action="open-settings" title="模型由 DSH 配置决定">自动 ' + icon("chevron", 11) + '</button>' +
+        '<button class="icon-btn" data-action="noop" title="语音输入（暂未接入）">' + icon("mic", 16) + '</button>' +
+        (state.busy
+          ? '<button class="send-btn stop" data-action="cancel" title="停止">' + icon("stop", 15) + '</button>'
+          : '<button class="send-btn" data-action="send" title="发送 (Enter)"' + (canSend ? "" : " disabled") + '>' + icon("send", 16) + '</button>') +
+      '</div></div>';
+  }
+
+  function heroHtml() {
+    const agent = agentById(state.config.agent);
+    return '<div class="hero"><div class="hero-avatar">' + avatarSvg(agent.id, 72) + '</div><div><div class="hero-badge">' + esc(agent.badge) + '</div><h1>老板，今天从哪里开始做起？</h1></div></div>';
+  }
+
+  function suggestionsHtml() {
+    const items = SUGGESTIONS[state.activeTab] || SUGGESTIONS.daily;
+    return '<div class="tabs">' + TABS.map((t) => '<button class="tab' + (state.activeTab === t.id ? " active" : "") + '" data-action="tab" data-tab="' + t.id + '">' + t.label + '</button>').join("") + '</div>' +
+      '<div class="suggestions">' + items.map((text) => '<button class="suggestion" data-action="suggestion" data-text="' + esc(text) + '"><span class="suggestion-icon">' + icon("sparkle", 14) + '</span><span class="suggestion-text">' + esc(text) + '</span><span class="suggestion-arrow">' + icon("arrow", 14) + '</span></button>').join("") + '</div>' +
+      '<div class="disclaimer">内容由 AI 生成，请始终核实其中重要信息，可能存在偏差。<br>工具调用与数据写入都发生在你的本机工作目录。</div>';
+  }
+
+  function assistantHtml(m, session) {
+    const agent = agentById(session.agent || state.config.agent);
+    const tools = m.tools || [];
+    return '<div class="msg assistant"><div class="msg-avatar">' + avatarSvg(agent.id, 32) + '</div><div class="msg-body"><div class="msg-name">' + esc(agent.name) + '</div><div class="msg-text">' + md(m.content) + '</div>' +
+      (tools.length ? '<div class="tool-row">' + tools.map((t) => '<span class="tool-chip ' + (t.status || "") + '">' + icon("sparkle", 11) + ' ' + esc(t.name) + (t.status === "running" ? " …" : t.status === "failed" ? " ✕" : " ✓") + '</span>').join("") + '</div>' : "") +
+      '</div></div>';
+  }
+
+  function chatViewHtml() {
+    const session = currentSession();
+    const messages = session ? session.messages : [];
+    if (messages.length === 0) {
+      return '<div class="stage">' + heroHtml() + composerHtml() + folderRowsHtml() + suggestionsHtml() + '</div>';
+    }
+    const last = messages[messages.length - 1];
+    const showTyping = state.busy && !(last && last.role === "assistant" && last.content);
+    return '<div class="stage"><div class="messages">' +
+      messages.map((m) => m.role === "user" ? '<div class="msg user"><div class="bubble">' + esc(m.content).replace(/\n/g, "<br>") + '</div></div>' : assistantHtml(m, session)).join("") +
+      (showTyping ? '<div class="typing"><i></i><i></i><i></i> ' + esc(state.thinking || "正在处理…") + '</div>' : "") +
+      '</div><div class="chat-composer">' + composerHtml() + folderRowsHtml() + '</div></div>';
+  }
+
+  function pageHead(title, desc) { return '<div class="page-head"><h1>' + esc(title) + '</h1><p>' + esc(desc) + '</p></div>'; }
+
+  function viewHtml() {
+    if (state.view === "chat") return chatViewHtml();
+    if (state.view === "agents") {
+      return '<div class="stage page">' + pageHead("专家", "选择一个专家来接手当前任务；专家团模式会先拆解再派发。") + '<div class="card-grid">' + AGENTS.map((a) => '<button class="card clickable" data-action="agent" data-id="' + a.id + '"><div class="row"><span class="mini-avatar" style="width:34px;height:34px;border-radius:10px">' + avatarSvg(a.id, 34) + '</span><div class="grow"><h3>' + esc(a.name) + '</h3><p>' + esc(a.desc) + '</p></div></div><div class="meta"><span class="pill">' + (state.config.agent === a.id ? "使用中" : "点击切换") + '</span></div></button>').join("") + '</div></div>';
+    }
+    if (state.view === "plugins") {
+      const caps = [
+        ["文件与目录", "读取、写入、搜索工作区文件", "内置"],
+        ["PowerShell", "Windows 下由 DSH 提供的 shell 工具", "内置"],
+        ["网页搜索与抓取", "web_search / web_fetch", "内置"],
+        ["技能 Skills", "SKILL.md 技能包与本地技能目录", "已启用"],
+        ["MCP 连接器", "在 DSH profile 中配置 MCP server", "可配置"],
+        ["子智能体与团队", "subagent / agent-team 任务协作", "内置"],
+        ["定时任务", "本地 automations + tick 触发", "已启用"],
+        ["电商工具包", "20 个 accio_* 工具（选品/供应商/上架/任务）", "已启用"],
+      ];
+      return '<div class="stage page">' + pageHead("插件", "这些能力由 OpenAccio bundle 与 DeepSeek Harness 组合提供。") + '<div class="card-grid">' + caps.map((c) => '<div class="card"><h3>' + esc(c[0]) + '</h3><p>' + esc(c[1]) + '</p><div class="meta"><span class="pill">' + esc(c[2]) + '</span></div></div>').join("") + '</div></div>';
+    }
+    if (state.view === "automations") {
+      const list = state.workspaceInfo.automations || [];
+      return '<div class="stage page">' + pageHead("自动任务", "定时任务保存在工作区的 .openaccio/automations.json，可由 Windows 任务计划或 openaccio tick 触发。") +
+        (list.length === 0 ? '<div class="empty"><div class="big">还没有自动任务</div><p>在对话里告诉专家：「每天 9 点生成店铺简报」。</p></div>' : '<div>' + list.map((a) => '<div class="list-row"><div class="grow"><div class="title">' + esc(a.name) + '</div><div class="sub">' + esc(scheduleText(a.schedule)) + ' · 下次 ' + esc(a.nextRunAt || "-") + ' · 已运行 ' + (a.runCount || 0) + ' 次</div></div><button class="switch' + (a.enabled ? " on" : "") + '" data-action="automation" data-id="' + a.id + '" data-enabled="' + (a.enabled ? "true" : "false") + '" title="启用/暂停"></button></div>').join("") + '</div>') + '</div>';
+    }
+    if (state.view === "design") {
+      const items = [
+        ["Listing 草稿", "让内容与上架专家生成标题、五点描述与关键词", "进入对话", "给一个新品写 Listing 草稿"],
+        ["经营报告", "把选品结论或店铺简报保存为 Markdown", "进入对话", "把选品结论整理成一份报告"],
+        ["图片 / 视频", "当前版本未接入图片与视频生成模型", "未实现", ""],
+      ];
+      return '<div class="stage page">' + pageHead("设计", "内容与交付物工作台。") + '<div class="card-grid">' + items.map((c) => '<button class="card clickable" data-action="quick" data-text="' + esc(c[3]) + '"' + (c[3] ? "" : " disabled") + '><h3>' + esc(c[0]) + '</h3><p>' + esc(c[1]) + '</p><div class="meta"><span class="pill' + (c[3] ? "" : " off") + '">' + esc(c[2]) + '</span></div></button>').join("") + '</div></div>';
+    }
+    if (state.view === "phone") {
+      return '<div class="stage page">' + pageHead("手机遥控电脑", "规划中的能力。") + '<div class="empty"><div class="big">手机遥控电脑尚未接入</div><p>当前版本请在 Windows 电脑上直接使用桌面端。</p></div></div>';
+    }
+    if (state.view === "sourcing") {
+      const items = [
+        ["给商品打分", "告诉我商品名、月搜索量、竞争度、成本与目标价，专家会给出 0-100 分与结论。", "商品机会评分"],
+        ["对比供应商", "贴出 3 家报价（单价/交期/MOQ/评分），专家会输出排名与首选。", "对比这三家供应商报价：A 4.2 美元 18 天 MOQ 500 评分 4.4；B 3.8 美元 25 天 MOQ 1000 评分 4.0；C 4.6 美元 12 天 MOQ 300 评分 4.7"],
+        ["生成上架草稿", "给商品名、品类与卖点，专家会生成标题、五点与关键词。", "给我写一份新品 Listing 草稿"],
+      ];
+      return '<div class="stage page">' + pageHead("采购", "选品、供应商与上架工作流。") + '<div class="quick-grid">' + items.map((c) => '<button class="card clickable" data-action="quick" data-text="' + esc(c[2]) + '"><h3>' + esc(c[0]) + '</h3><p>' + esc(c[1]) + '</p><div class="meta"><span class="pill">开始</span></div></button>').join("") + '</div></div>';
+    }
+    if (state.view === "library") {
+      const artifacts = state.workspaceInfo.artifacts || [];
+      const skills = state.workspaceInfo.skills || [];
+      return '<div class="stage page">' + pageHead("资料库", "工作区里的交付物与本地技能。") + '<div class="split"><div><h3 style="font-size:13px">交付物</h3>' +
+        (artifacts.length ? artifacts.map((a) => '<div class="artifact"><div class="name">' + esc(a.title) + '</div><div class="preview">' + esc((a.preview || "").replace(/^#.*\n/, "")) + '</div></div>').join("") : '<div class="empty" style="padding:26px 8px">还没有交付物</div>') + '</div><div><h3 style="font-size:13px">技能</h3>' +
+        (skills.length ? skills.map((s) => '<div class="artifact"><div class="name">' + esc(s.name) + '</div><div class="preview">' + esc(s.description) + '</div></div>').join("") : '<div class="empty" style="padding:26px 8px">还没有本地技能</div>') + '</div></div></div>';
+    }
+    if (state.view === "channels") {
+      const chans = [["微信", "扫码绑定与消息收发"], ["钉钉", "群机器人与单聊"], ["飞书", "群聊与审批"], ["Telegram", "Bot 接入"], ["Discord", "Bot 接入"]];
+      return '<div class="stage page">' + pageHead("消息渠道", "规划中的 IM 渠道，当前版本未实现。") + '<div>' + chans.map((c) => '<div class="list-row"><div class="grow"><div class="title">' + c[0] + '</div><div class="sub">' + c[1] + '</div></div><span class="pill off">规划中</span></div>').join("") + '</div></div>';
+    }
+    // more
+    return '<div class="stage page">' + pageHead("更多", "设置与关于。") + '<div class="card-grid"><button class="card clickable" data-action="open-settings"><h3>设置</h3><p>DeepSeek API Key、工作目录、运行模式与 AI 运行时状态。</p><div class="meta"><span class="pill">打开</span></div></button><div class="card"><h3>OpenAccio ' + esc(state.version) + '</h3><p>基于 DeepSeek Harness 的开源电商 AI 团队。桌面端仅面向 Windows 10/11 x64。</p><div class="meta"><span class="pill">本地数据</span></div></div></div></div>';
+  }
+
+  function settingsModalHtml() {
+    const isSetup = state.modal === "setup";
+    const runtime = state.runtime || {};
+    const ready = runtime.ready === true;
+    const statusText = ready ? (runtime.kind === "embedded" ? "内嵌运行时已就绪" : runtime.kind === "system" ? "使用系统已安装的 dsh" : "已就绪") : "尚未安装 AI 运行时";
+    return '<div class="overlay"><div class="modal">' +
+      '<h2>' + (isSetup ? "开始使用 OpenAccio" : "设置") + '</h2>' +
+      '<div class="sub">' + (isSetup ? "三步完成：填 DeepSeek API Key、确认工作目录、安装 AI 运行时。全程不需要 PowerShell。" : "配置会保存在本机用户目录，API Key 只用于调用 DeepSeek。") + '</div>' +
+      (state.modalError ? '<div class="alert">' + esc(state.modalError) + '</div>' : "") +
+      '<div class="field"><label>DeepSeek API Key</label><input type="password" data-field="apiKey" placeholder="sk-..." value="' + esc(state.config.apiKey) + '" /></div>' +
+      '<div class="field"><label>工作目录</label><div class="row"><input class="grow" data-field="workspace" value="' + esc(state.config.workspace) + '" /><button class="btn small" data-action="choose-workspace">选择</button></div><div class="hint">所有会话与 .openaccio 数据都保存在这个目录。</div></div>' +
+      '<div class="field"><label>权限模式</label><select data-field="permission"><option value="full"' + (state.config.permission === "full" ? " selected" : "") + '>完全访问（可运行命令与写文件）</option><option value="workspace"' + (state.config.permission === "workspace" ? " selected" : "") + '>仅工作区写入</option></select></div>' +
+      '<div class="field"><label>AI 运行时</label><div class="row"><div class="grow"><div class="status-line"><span class="status-dot ' + (ready ? "ok" : "bad") + '"></span>' + statusText + '</div><div class="hint">' + (ready ? "DSH 已可用。" : "首次安装会下载约 800MB 依赖，需要网络，通常 1-3 分钟。") + '</div></div><button class="btn small' + (ready ? "" : " primary") + '" data-action="install-runtime"' + (state.runtimeInstalling ? " disabled" : "") + '>' + (state.runtimeInstalling ? "安装中…" : ready ? "重新安装" : "一键安装运行时") + '</button></div>' +
+      (state.runtimeLog ? '<div class="log" id="runtime-log">' + esc(state.runtimeLog) + '</div>' : "") + '</div>' +
+      '<div class="modal-actions"><button class="btn" data-action="close-modal">稍后</button><button class="btn primary" data-action="save-settings">' + (isSetup ? "保存并开始" : "保存") + '</button></div>' +
+      '</div></div>';
+  }
+
+  function render() {
+    const appRoot = document.getElementById("app");
+    appRoot.innerHTML = sidebarHtml() + '<main class="main">' + topbarHtml() + '<div class="content" id="content">' + viewHtml() + '</div></main>';
+    const modalRoot = document.getElementById("modal-root");
+    modalRoot.innerHTML = state.modal ? settingsModalHtml() : "";
+    const ta = document.querySelector(".composer textarea");
+    if (ta) { ta.value = state.draft; autoGrow(ta); }
+    if (state.runtimeInstalling || state.runtimeLog) {
+      const logEl = document.getElementById("runtime-log");
+      if (logEl) logEl.scrollTop = logEl.scrollHeight;
+    }
+    if (state.view === "chat") {
+      const content = document.getElementById("content");
+      if (content) content.scrollTop = content.scrollHeight;
+    }
+  }
+
+  function autoGrow(ta) {
+    ta.style.height = "auto";
+    ta.style.height = Math.min(180, Math.max(46, ta.scrollHeight)) + "px";
+  }
+
+  function buildRolePrompt(agent, mode) {
+    const parts = [];
+    if (mode === "team") parts.push("以专家团协作模式工作：先拆解任务并创建任务卡，再按角色推进；需要时使用子智能体。");
+    if (agent.id === "lead") parts.push("你现在是团队负责人（Team Lead），先读取业务档案与任务板，再拆解与派发任务。");
+    else if (agent.id === "sourcing") parts.push("你现在是选品专家，优先使用 accio_product_score 与 accio_supplier_compare 工具。");
+    else if (agent.id === "content") parts.push("你现在是内容与上架专家，优先使用 accio_listing_draft 工具，不编造商品参数。");
+    else if (agent.id === "service") parts.push("你现在是客服与运营专家，先查看任务板与档案，再给出可执行动作。");
+    return parts.join("\n");
+  }
+
+  async function sendMessage() {
+    const text = state.draft.trim();
+    if (text === "" || state.busy) return;
+    if (!state.config.apiKey || state.config.apiKey.trim() === "") { state.modal = "setup"; state.modalError = "请先填写 DeepSeek API Key"; render(); return; }
+    if (!state.runtime.ready) { state.modal = "setup"; state.modalError = "请先安装 AI 运行时"; render(); return; }
+    const session = currentSession() || createSession();
+    session.agent = state.config.agent;
+    session.messages.push({ id: uid("m"), role: "user", content: text, ts: nowIso() });
+    session.updatedAt = nowIso();
+    if (!session.title || session.title === "新任务") session.title = text.length > 22 ? text.slice(0, 22) + "…" : text;
+    state.draft = "";
+    state.busy = true;
+    state.thinking = "";
+    state.view = "chat";
+    render();
+    try {
+      await api.chatSend({
+        sessionId: session.id,
+        dshSessionId: session.dshSessionId || "",
+        task: text,
+        rolePrompt: buildRolePrompt(agentById(state.config.agent), state.config.agentMode),
+        permission: state.config.permission,
+      });
+    } catch (error) {
+      state.busy = false;
+      const msg = String(error && error.message ? error.message : error);
+      if (msg.includes("missing-api-key")) { state.modal = "setup"; state.modalError = "请先填写 DeepSeek API Key"; }
+      else if (msg.includes("runtime-not-ready")) { state.modal = "setup"; state.modalError = "请先安装 AI 运行时"; }
+      else {
+        session.messages.push({ id: uid("m"), role: "assistant", content: "启动失败：" + msg, ts: nowIso(), tools: [] });
+      }
+      render();
+    }
+  }
+
+  function ensureAssistant(session) {
+    let msg = session.messages[session.messages.length - 1];
+    if (!msg || msg.role !== "assistant" || msg.status === "done") {
+      msg = { id: uid("m"), role: "assistant", content: "", tools: [], status: "streaming", ts: nowIso() };
+      session.messages.push(msg);
+    }
+    return msg;
+  }
+
+  api.onChatEvent(({ sessionId, event }) => {
+    const session = state.sessions.find((s) => s.id === sessionId);
+    if (!session || !event) return;
+    if (event.type === "session" && event.sessionId) { session.dshSessionId = event.sessionId; return; }
+    if (event.type === "thinking") { state.thinking = event.text ? "思考中…" : ""; return; }
+    if (event.type === "status") {
+      if (event.phase === "step_end" && event.usage) {
+        state.config.totalTokens += Number(event.usage.totalTokens || 0);
+        api.setConfig({ totalTokens: state.config.totalTokens }).catch(function () {});
+      }
+      return;
+    }
+    const msg = ensureAssistant(session);
+    if (event.type === "text") { msg.content = event.text || msg.content; }
+    else if (event.type === "tool_call") { msg.tools.push({ name: event.tool, status: "running", result: "" }); }
+    else if (event.type === "tool_result") {
+      const t = msg.tools.find((x) => x.status === "running") || msg.tools[msg.tools.length - 1];
+      if (t) { t.status = event.status === "completed" ? "done" : "failed"; t.result = String(event.result || "").slice(0, 200); }
+    }
+    else if (event.type === "final") { msg.content = event.text || msg.content; msg.status = "done"; state.thinking = ""; }
+    session.updatedAt = nowIso();
+    render();
+  });
+
+  api.onChatDone(async ({ sessionId, code, error, stderr }) => {
+    const session = state.sessions.find((s) => s.id === sessionId);
+    state.busy = false; state.thinking = "";
+    if (session) {
+      let msg = session.messages[session.messages.length - 1];
+      if (!msg || msg.role !== "assistant") { msg = ensureAssistant(session); }
+      msg.status = "done";
+      if (!msg.content) {
+        msg.content = code === 0 ? "（已完成）" : "运行失败：" + (error || (stderr || "").trim().split(/\r?\n/).slice(-3).join(" ") || ("退出码 " + code));
+      }
+      session.updatedAt = nowIso();
+    }
+    await persist();
+    try { state.workspaceInfo = await api.workspaceInfo(); } catch { /* ignore */ }
+    render();
+  });
+
+  api.onChatLog(({ line }) => { if (line) console.log("[dsh]", line); });
+  api.onRuntimeLog((line) => {
+    state.runtimeLog = (state.runtimeLog + String(line || "")).slice(-12000);
+    const logEl = document.getElementById("runtime-log");
+    if (logEl) { logEl.textContent = state.runtimeLog; logEl.scrollTop = logEl.scrollHeight; }
+  });
+  api.onRuntimeDone(async (result) => {
+    state.runtimeInstalling = false;
+    try { state.runtime = await api.runtimeStatus(); } catch { /* ignore */ }
+    if (!result.ok) state.modalError = "安装失败：" + (result.error || "请检查网络后重试");
+    else state.modalError = "";
+    render();
+  });
+
+  async function installRuntime() {
+    if (state.runtimeInstalling) return;
+    state.runtimeInstalling = true; state.runtimeLog = ""; state.modalError = "";
+    render();
+    try { await api.installRuntime(); } catch (error) { state.runtimeInstalling = false; state.modalError = "安装失败：" + String(error && error.message ? error.message : error); render(); }
+  }
+
+  async function saveSettings() {
+    const key = (state.config.apiKey || "").trim();
+    if (key === "") { state.modalError = "请填写 DeepSeek API Key"; render(); return; }
+    if (!state.runtime.ready) { state.modalError = "请先点击“一键安装运行时”"; render(); return; }
+    const res = await api.setConfig({ apiKey: key, workspace: state.config.workspace, permission: state.config.permission });
+    state.config = res.config;
+    if (res.workspaceInfo) state.workspaceInfo = res.workspaceInfo;
+    state.modal = null; state.modalError = "";
+    await persist();
+    render();
+  }
+
+  async function setView(view) {
+    if (view === "new") { await newTask(); return; }
+    state.view = view;
+    state.modalError = "";
+    if (view === "automations" || view === "library") {
+      try { state.workspaceInfo = await api.workspaceInfo(); } catch { /* ignore */ }
+    }
+    render();
+  }
+
+  document.addEventListener("click", async function (event) {
+    const el = event.target.closest("[data-action]");
+    if (!el) return;
+    const action = el.dataset.action;
+    if (action === "noop") return;
+    if (action === "nav") { await setView(el.dataset.view); return; }
+    if (action === "new-task") { await newTask(); return; }
+    if (action === "session") { state.currentSessionId = el.dataset.id; state.view = "chat"; render(); return; }
+    if (action === "toggle-sessions") { state.showAllSessions = !state.showAllSessions; render(); return; }
+    if (action === "mode") { await saveConfig({ agentMode: el.dataset.mode }); render(); return; }
+    if (action === "tab") { state.activeTab = el.dataset.tab; render(); return; }
+    if (action === "agent") {
+      await saveConfig({ agent: el.dataset.id });
+      const s = currentSession();
+      if (s && (!s.messages || s.messages.length === 0)) s.agent = el.dataset.id;
+      state.view = "chat";
+      render();
+      return;
+    }
+    if (action === "suggestion") { state.draft = el.dataset.text || ""; state.view = "chat"; render(); focusComposer(); return; }
+    if (action === "quick") { state.draft = el.dataset.text || ""; state.view = "chat"; render(); focusComposer(); return; }
+    if (action === "send") { await sendMessage(); return; }
+    if (action === "cancel") { try { await api.chatCancel(); } catch { /* ignore */ } state.busy = false; render(); return; }
+    if (action === "toggle-permission") { await saveConfig({ permission: state.config.permission === "full" ? "workspace" : "full" }); render(); return; }
+    if (action === "open-settings") { state.modal = "settings"; state.modalError = ""; render(); return; }
+    if (action === "close-modal") { state.modal = null; state.modalError = ""; render(); return; }
+    if (action === "save-settings") { await saveSettings(); return; }
+    if (action === "install-runtime") { await installRuntime(); return; }
+    if (action === "choose-workspace") {
+      try {
+        const res = await api.chooseWorkspace();
+        if (!res.canceled) { state.config = res.config; state.workspaceInfo = res.workspaceInfo; render(); }
+      } catch (error) { state.modalError = String(error && error.message ? error.message : error); render(); }
+      return;
+    }
+    if (action === "automation") {
+      const enabled = el.dataset.enabled !== "true";
+      try { state.workspaceInfo = await api.toggleAutomation(el.dataset.id, enabled); render(); } catch { /* ignore */ }
+      return;
+    }
+    if (action === "minimize") { api.minimize(); return; }
+    if (action === "maximize") { api.maximize(); return; }
+    if (action === "close") { api.close(); return; }
+  });
+
+  document.addEventListener("input", function (event) {
+    const t = event.target;
+    if (t.matches && t.matches(".composer textarea")) { state.draft = t.value; autoGrow(t); const btn = document.querySelector(".send-btn[data-action='send']"); if (btn) btn.disabled = state.draft.trim() === ""; return; }
+    if (t.dataset && t.dataset.field === "apiKey") state.config.apiKey = t.value;
+    if (t.dataset && t.dataset.field === "workspace") state.config.workspace = t.value;
+  });
+  document.addEventListener("change", function (event) {
+    const t = event.target;
+    if (t.dataset && t.dataset.field === "permission") state.config.permission = t.value;
+  });
+  document.addEventListener("keydown", function (event) {
+    if (event.target.matches && event.target.matches(".composer textarea") && event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      sendMessage();
+    }
+  });
+
+  async function init() {
+    try {
+      const info = await api.init();
+      state.version = info.version || state.version;
+      state.platform = info.platform || state.platform;
+      state.config = { ...state.config, ...(info.config || {}) };
+      state.runtime = info.runtime || state.runtime;
+      state.workspaceInfo = info.workspaceInfo || state.workspaceInfo;
+      state.sessions = (info.sessions && Array.isArray(info.sessions.sessions)) ? info.sessions.sessions : [];
+    } catch (error) {
+      console.error("init failed", error);
+    }
+    if (state.sessions.length === 0) {
+      createSession();
+    } else {
+      const sorted = [...state.sessions].sort((a, b) => Date.parse(b.updatedAt || 0) - Date.parse(a.updatedAt || 0));
+      state.currentSessionId = (sorted.find((s) => (s.messages || []).length === 0) || sorted[0]).id;
+    }
+    if (!state.config.apiKey || !state.runtime.ready) { state.modal = "setup"; }
+    render();
+  }
+
+  // ------------------------------------------------------------- preview mock
+  function createMockApi() {
+    const listeners = { event: [], done: [], log: [], rtlog: [], rtdone: [] };
+    const iso = nowIso();
+    const demo = { sessions: [
+      { id: "s-current", title: "新任务", dshSessionId: "", agent: "general", createdAt: iso, updatedAt: iso, messages: [] },
+      { id: "s-1", title: "产品描述生成器技能介绍", agent: "general", createdAt: "2026-12-14T08:00:00Z", updatedAt: "2026-12-14T08:00:00Z", messages: [] },
+      { id: "s-2", title: "更新 jack 技能处理全能精选…", agent: "general", createdAt: "2026-12-12T08:00:00Z", updatedAt: "2026-12-12T08:00:00Z", messages: [] },
+      { id: "s-3", title: "Bridge task task_mxit3fo0_4…", agent: "general", createdAt: "2026-12-11T08:00:00Z", updatedAt: "2026-12-11T08:00:00Z", messages: [] },
+      { id: "s-4", title: "Bridge task task_mxisdl7_2…", agent: "general", createdAt: "2026-12-09T08:00:00Z", updatedAt: "2026-12-09T08:00:00Z", messages: [] },
+      { id: "s-5", title: "Bridge task task_mxlgp45i_…", agent: "general", createdAt: "2026-07-01T08:00:00Z", updatedAt: "2026-07-01T08:00:00Z", messages: [] },
+      { id: "s-6", title: "国际站发品保证5分技巧", agent: "general", createdAt: "2026-12-01T08:00:00Z", updatedAt: "2026-12-01T08:00:00Z", messages: [] },
+    ] };
+    return {
+      init: async () => ({
+        version: "0.2.0", platform: "win32",
+        config: { apiKey: "sk-preview", workspace: "C:\\Users\\Demo\\Documents\\OpenAccio", permission: "full", agent: "general", agentMode: "expert", totalTokens: 3500, model: "auto" },
+        runtime: { ready: true, kind: "mock" },
+        workspaceInfo: { brandName: "Dongguan Jiaxi Office", workspace: "C:\\Users\\Demo\\Documents\\OpenAccio", automations: [{ id: "a1", name: "Icbu 经营数据采集", schedule: { kind: "daily", time: "09:00" }, enabled: true, nextRunAt: "2026-12-31T01:00:00.000Z", runCount: 3 }], artifacts: [], skills: [], stores: 2, tasks: 3 },
+        sessions: demo,
+      }),
+      setConfig: async (patch) => ({ config: { apiKey: "sk-preview", workspace: "C:\\Users\\Demo\\Documents\\OpenAccio", permission: "full", agent: "general", agentMode: "expert", totalTokens: 3500, ...patch }, workspaceInfo: null }),
+      saveSessions: async () => ({ ok: true }),
+      workspaceInfo: async () => ({ brandName: "Dongguan Jiaxi Office", automations: [], artifacts: [], skills: [], stores: 2, tasks: 3 }),
+      chooseWorkspace: async () => ({ canceled: true }),
+      installRuntime: async () => ({ started: true }),
+      runtimeStatus: async () => ({ ready: true, kind: "mock" }),
+      chatCancel: async () => ({ ok: true }),
+      toggleAutomation: async () => ({ brandName: "Dongguan Jiaxi Office", automations: [], artifacts: [], skills: [], stores: 2, tasks: 3 }),
+      minimize: () => {}, maximize: () => {}, close: () => {},
+      onChatEvent: (cb) => listeners.event.push(cb),
+      onChatDone: (cb) => listeners.done.push(cb),
+      onChatLog: (cb) => listeners.log.push(cb),
+      onRuntimeLog: (cb) => listeners.rtlog.push(cb),
+      onRuntimeDone: (cb) => listeners.rtdone.push(cb),
+      chatSend: async (payload) => {
+        const send = (event) => listeners.event.forEach((fn) => fn({ sessionId: payload.sessionId, event }));
+        setTimeout(() => send({ type: "session", sessionId: "session-mock-1" }), 30);
+        setTimeout(() => send({ type: "tool_call", tool: "accio_profile_get", input: {} }), 250);
+        setTimeout(() => send({ type: "tool_result", status: "completed", result: "{}" }), 500);
+        const reply = "这是预览模式下的回复。在 Windows 桌面版里，这里会调用 DeepSeek Harness 执行真实任务，并把工具调用显示在消息下方。";
+        setTimeout(() => send({ type: "text", text: reply }), 800);
+        setTimeout(() => { send({ type: "final", text: reply }); listeners.done.forEach((fn) => fn({ sessionId: payload.sessionId, code: 0 })); }, 1000);
+        return { started: true };
+      },
+    };
+  }
+
+  init();
+})();

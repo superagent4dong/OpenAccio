@@ -1,7 +1,7 @@
 {
   "name": "openaccio",
-  "version": "0.1.0",
-  "description": "OpenAccio — an open-source, Windows-only, DeepSeek Harness-based AI business team for e-commerce sellers (Accio Work reimplementation).",
+  "version": "0.2.0",
+  "description": "OpenAccio — open-source Windows AI business team for e-commerce sellers (Accio Work reimplementation) with a desktop UI on DeepSeek Harness.",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",
@@ -23,7 +23,10 @@
     "docs",
     "cordis.patch.yml",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "gui",
+    "install.ps1",
+    "openaccio.cmd"
   ],
   "engines": {
     "node": ">=20.11"
@@ -39,7 +42,8 @@
     "test:e2e": "node test/e2e.mjs",
     "demo": "node bin/openaccio.mjs demo",
     "setup": "node scripts/setup-profile.mjs",
-    "doctor": "node bin/openaccio.mjs doctor"
+    "doctor": "node bin/openaccio.mjs doctor",
+    "build:gui": "python3 scripts/build-windows-gui.py"
   },
   "keywords": [
     "deepseek-harness",

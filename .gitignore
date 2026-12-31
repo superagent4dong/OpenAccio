@@ -5,3 +5,5 @@ demo-workspace/
 *.log
 *.tmp
 .DS_Store
+release/
+.cache/

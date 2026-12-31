@@ -1,0 +1,25 @@
+const { contextBridge, ipcRenderer } = require("electron");
+
+contextBridge.exposeInMainWorld("openaccio", {
+  init: () => ipcRenderer.invoke("app:info"),
+  setConfig: (patch) => ipcRenderer.invoke("config:set", patch),
+  loadSessions: () => ipcRenderer.invoke("sessions:load"),
+  saveSessions: (data) => ipcRenderer.invoke("sessions:save", data),
+  workspaceInfo: () => ipcRenderer.invoke("workspace:info"),
+  chooseWorkspace: () => ipcRenderer.invoke("workspace:choose"),
+  installRuntime: () => ipcRenderer.invoke("runtime:install"),
+  runtimeStatus: () => ipcRenderer.invoke("runtime:status"),
+  chatSend: (payload) => ipcRenderer.invoke("chat:send", payload),
+  chatCancel: () => ipcRenderer.invoke("chat:cancel"),
+  toggleAutomation: (id, enabled) => ipcRenderer.invoke("automations:toggle", { id, enabled }),
+  libraryInfo: () => ipcRenderer.invoke("library:info"),
+  openExternal: (url) => ipcRenderer.invoke("open:external", url),
+  minimize: () => ipcRenderer.invoke("win:minimize"),
+  maximize: () => ipcRenderer.invoke("win:maximize"),
+  close: () => ipcRenderer.invoke("win:close"),
+  onChatEvent: (cb) => ipcRenderer.on("chat-event", (_event, payload) => cb(payload)),
+  onChatDone: (cb) => ipcRenderer.on("chat-done", (_event, payload) => cb(payload)),
+  onChatLog: (cb) => ipcRenderer.on("chat-log", (_event, payload) => cb(payload)),
+  onRuntimeLog: (cb) => ipcRenderer.on("runtime-log", (_event, line) => cb(line)),
+  onRuntimeDone: (cb) => ipcRenderer.on("runtime-done", (_event, result) => cb(result)),
+});
