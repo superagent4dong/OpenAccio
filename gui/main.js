@@ -10,6 +10,10 @@ const crypto = require("node:crypto");
 const { spawn, spawnSync } = require("node:child_process");
 const core = require("./lib/core.js");
 const alibaba = require("./lib/alibaba.js");
+const library = require("./lib/library.js");
+const updates = require("./lib/updates.js");
+const ops = require("./lib/ops.js");
+const { testMcpServer } = require("./lib/mcp-test.js");
 
 app.setName("OpenAccio");
 
@@ -18,6 +22,8 @@ const chatChildren = new Map();
 let runtimeChild = null;
 let alibabaCallbackServer = null;
 let pendingAlibabaState = "";
+let updateState = { info: null, path: "", error: "" };
+const UPDATE_REPO = "superagent4dong/OpenAccio";
 
 function paths() {
   const userData = app.getPath("userData");
@@ -270,6 +276,34 @@ function absorbAlibabaSessionToken(workspace) {
   } catch { /* ignore */ }
 }
 
+function findFile(dir, name, depth = 3) {
+  if (!dir || !fs.existsSync(dir) || depth < 0) return null;
+  let entries = [];
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return null; }
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    if (entry.isFile() && entry.name.toLowerCase() === name.toLowerCase()) return full;
+    if (entry.isDirectory()) {
+      const found = findFile(full, name, depth - 1);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+function workspaceDir() {
+  const p = paths();
+  return core.loadConfig(p.userData, p.documents).workspace;
+}
+
+async function withAlibabaClient() {
+  const cfg = await refreshAlibabaIfNeeded();
+  if (!cfg.appKey || !cfg.appSecret) throw new Error("未配置阿里国际站 AppKey/AppSecret");
+  if (!cfg.token || !cfg.token.accessToken) throw new Error("未授权阿里国际站，请先在连接器完成 OAuth");
+  const client = new alibaba.AlibabaClient({ appKey: cfg.appKey, appSecret: cfg.appSecret, accessToken: cfg.token.accessToken, apiBase: cfg.apiBase, syncBase: cfg.syncBase });
+  return { cfg, client };
+}
+
 // ------------------------------------------------------------ 运行时安装
 function extractNodeZip(zipPath, dest) {
   fs.rmSync(dest, { recursive: true, force: true });
@@ -431,6 +465,216 @@ ipcMain.handle("alibaba:test", async () => {
   } catch (error) {
     return { ok: false, error: String(error.message || error) };
   }
+});
+
+// ------------------------------------------------------------ IPC: 资料库
+ipcMain.handle("library:read", (_event, payload) => {
+  try { return { ok: true, item: library.readItem(workspaceDir(), payload?.kind, payload?.id) }; }
+  catch (error) { return { ok: false, error: String(error.message || error) }; }
+});
+ipcMain.handle("library:save", (_event, payload) => {
+  try { return library.saveItem(workspaceDir(), payload || {}); }
+  catch (error) { return { ok: false, error: String(error.message || error) }; }
+});
+ipcMain.handle("library:delete", (_event, payload) => {
+  try { return library.deleteItem(workspaceDir(), payload?.kind, payload?.id); }
+  catch (error) { return { ok: false, error: String(error.message || error) }; }
+});
+
+// ------------------------------------------------------------ IPC: 自动更新
+ipcMain.handle("update:check", async () => {
+  try {
+    const info = await updates.checkForUpdate({ repo: UPDATE_REPO, currentVersion: app.getVersion() });
+    updateState = { ...updateState, info, error: "" };
+    return { ...info, currentVersion: app.getVersion() };
+  } catch (error) {
+    return { available: false, currentVersion: app.getVersion(), error: String(error.message || error) };
+  }
+});
+ipcMain.handle("update:status", () => ({ currentVersion: app.getVersion(), info: updateState.info, downloaded: Boolean(updateState.path), error: updateState.error }));
+ipcMain.handle("update:download", async (event) => {
+  try {
+    if (!updateState.info) updateState.info = await updates.checkForUpdate({ repo: UPDATE_REPO, currentVersion: app.getVersion() });
+    const info = updateState.info;
+    if (!info.available || !info.asset) throw new Error("没有可用更新或缺少 Windows 安装包");
+    const dir = path.join(paths().userData, "updates", info.latestVersion);
+    const dest = path.join(dir, info.asset.name);
+    let checksum = "";
+    if (info.checksumAsset) checksum = await updates.fetchChecksum(info.checksumAsset.browser_download_url);
+    const result = await updates.downloadFile(info.asset.browser_download_url, dest, {
+      expectedSha256: checksum || undefined,
+      onProgress: (progress) => { if (!event.sender.isDestroyed()) event.sender.send("update-progress", { ...progress, version: info.latestVersion }); },
+    });
+    updateState = { ...updateState, path: dest, error: "" };
+    return { ok: true, ...result, version: info.latestVersion };
+  } catch (error) {
+    updateState.error = String(error.message || error);
+    return { ok: false, error: updateState.error };
+  }
+});
+ipcMain.handle("update:install", async () => {
+  try {
+    if (process.platform !== "win32") throw new Error("自动安装仅在 Windows 上可用");
+    if (!updateState.path || !fs.existsSync(updateState.path)) throw new Error("尚未下载更新包");
+    const version = updateState.info.latestVersion;
+    const extractDir = path.join(paths().userData, "updates", version, "extracted");
+    extractNodeZip(updateState.path, extractDir);
+    const exe = findFile(extractDir, "OpenAccio.exe", 3);
+    if (!exe) throw new Error("更新包中未找到 OpenAccio.exe");
+    const sourceRoot = path.dirname(exe);
+    const installDir = path.dirname(app.getPath("exe"));
+    const batch = path.join(paths().userData, "updates", version, "apply-update.cmd");
+    const lines = [
+      "@echo off",
+      "setlocal",
+      ":wait",
+      "tasklist /FI \"PID eq " + process.pid + "\" 2>nul | find \"" + process.pid + "\" >nul",
+      "if not errorlevel 1 (",
+      "  timeout /t 1 /nobreak >nul",
+      "  goto wait",
+      ")",
+      "xcopy /E /I /Y \"" + sourceRoot + "\\*\" \"" + installDir + "\\\"",
+      "start \"\" \"" + path.join(installDir, "OpenAccio.exe") + "\"",
+      "endlocal",
+    ];
+    fs.writeFileSync(batch, lines.join("\r\n") + "\r\n", "ascii");
+    spawn("cmd.exe", ["/c", "start", "", "/min", batch], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+    setTimeout(() => app.quit(), 400);
+    return { ok: true, launching: true };
+  } catch (error) {
+    return { ok: false, error: String(error.message || error), fallbackPath: updateState.path || "" };
+  }
+});
+
+// ------------------------------------------------------------ IPC: MCP 检测与预设
+ipcMain.handle("mcp:test", async (_event, server) => testMcpServer(server));
+ipcMain.handle("mcp:install-sbroenne", async () => {
+  try {
+    const res = await fetch("https://api.github.com/repos/sbroenne/mcp-windows/releases/latest", { headers: { "User-Agent": "OpenAccio-Desktop", Accept: "application/vnd.github+json" } });
+    if (!res.ok) throw new Error("GitHub Releases 请求失败：HTTP " + res.status);
+    const release = await res.json();
+    const assets = Array.isArray(release.assets) ? release.assets : [];
+    const asset = assets.find((a) => /windows-mcp-server-.*-win-x64\.zip$/i.test(a.name));
+    if (!asset) throw new Error("未找到 win-x64 安装包");
+    const dir = path.join(paths().userData, "tools", "sbroenne");
+    const zip = path.join(dir, asset.name);
+    await updates.downloadFile(asset.browser_download_url, zip, {});
+    const extractDir = path.join(dir, "extracted");
+    extractNodeZip(zip, extractDir);
+    const exe = findFile(extractDir, "Sbroenne.WindowsMcp.exe", 3);
+    if (!exe) throw new Error("未找到 Sbroenne.WindowsMcp.exe");
+    return { ok: true, server: { id: "mcp-sbroenne-windows", name: "sbroenne-windows", transport: "stdio", command: exe, args: [], env: {}, enabled: true } };
+  } catch (error) { return { ok: false, error: String(error.message || error) }; }
+});
+
+// ------------------------------------------------------------ IPC: 阿里运营 API
+ipcMain.handle("alibaba:product-list", async (_event, args = {}) => {
+  const { client } = await withAlibabaClient();
+  return client.productList({ current_page: String(args.current_page ?? 1), page_size: String(Math.min(100, Math.max(1, args.page_size ?? 20))), ...(args.subject ? { subject: args.subject } : {}), ...(args.status ? { status: args.status } : {}), language: args.language || "en_US" });
+});
+ipcMain.handle("alibaba:product-get", async (_event, args = {}) => {
+  const { client } = await withAlibabaClient();
+  return client.productGet(String(args.productId || ""), args.language || "en_US");
+});
+ipcMain.handle("alibaba:order-list", async (_event, args = {}) => {
+  const { client } = await withAlibabaClient();
+  return client.orderList({ page_size: String(Math.min(100, Math.max(1, args.page_size ?? 20))) });
+});
+ipcMain.handle("alibaba:schema-get", async (_event, args = {}) => {
+  const { client } = await withAlibabaClient();
+  const res = await client.schemaGet({ catId: args.catId, language: args.language || "en_US", publishType: args.publishType || "default", version: args.version || "trade.1.1" });
+  return { ok: true, data: typeof res.data === "string" ? res.data : JSON.stringify(res.data ?? res) };
+});
+ipcMain.handle("alibaba:schema-add", async (_event, args = {}) => {
+  const draft = args.draft !== false;
+  if (!draft && !(args.confirm === true && args.confirmationText === "PUBLISH")) throw new Error("正式发布需要二次确认（confirmationText=PUBLISH）");
+  const { client } = await withAlibabaClient();
+  const res = await client.schemaAdd({ catId: args.catId, xml: args.xml, language: args.language || "en_US", publishType: args.publishType || "default", version: args.version || "trade.1.1", draft });
+  ops.appendAudit(workspaceDir(), draft ? "alibaba.schema.add.draft" : "alibaba.schema.add", { catId: args.catId, productId: String(res.product_id ?? res.data?.product_id ?? ""), draft });
+  return res;
+});
+ipcMain.handle("alibaba:schema-update", async (_event, args = {}) => {
+  if (!(args.confirm === true && args.confirmationText === "UPDATE")) throw new Error("更新商品需要二次确认（confirmationText=UPDATE）");
+  const { client } = await withAlibabaClient();
+  const res = await client.schemaUpdate({ catId: args.catId, xml: args.xml, productId: args.productId, language: args.language || "en_US", publishType: args.publishType || "default", version: args.version || "trade.1.1" });
+  ops.appendAudit(workspaceDir(), "alibaba.schema.update", { catId: args.catId, productId: String(args.productId || ""), productIdResult: String(res.product_id ?? res.data?.product_id ?? "") });
+  return res;
+});
+
+// ------------------------------------------------------------ IPC: 发布运营
+ipcMain.handle("ops:dashboard", () => ops.dashboard(workspaceDir()));
+ipcMain.handle("ops:sync", async () => {
+  const ws = workspaceDir();
+  const errors = [];
+  let products = [];
+  let orders = [];
+  try {
+    const { client } = await withAlibabaClient();
+    const res = await client.productList({ current_page: "1", page_size: "50", language: "en_US" });
+    const result = res.result || (res.data && res.data.result) || res.data || res;
+    const list = result.products || result.product_list || [];
+    products = list.map((p) => ({ id: String(p.id ?? p.product_id ?? ""), title: p.subject ?? p.title ?? "", status: p.status ?? "", categoryId: String(p.category_id ?? ""), updatedAt: p.gmt_modified ?? "" }));
+  } catch (error) { errors.push("商品同步失败：" + String(error.message || error)); }
+  try {
+    const { client } = await withAlibabaClient();
+    const res = await client.orderList({ page_size: "50" });
+    const value = res.value || res.result || res.data || res;
+    const list = value.order_list || value.orders || [];
+    orders = list.map((o) => ({ tradeId: String(o.trade_id ?? o.tradeId ?? ""), status: o.trade_status ?? o.status ?? "", createdAt: o.create_date ?? "" }));
+  } catch (error) { errors.push("订单同步失败（当前应用可能未开通订单接口）：" + String(error.message || error)); }
+  const snapshot = { syncedAt: new Date().toISOString(), products, orders, errors };
+  ops.saveSnapshot(ws, snapshot);
+  return snapshot;
+});
+ipcMain.handle("ops:sync-status", async () => {
+  const ws = workspaceDir();
+  const drafts = ops.loadDrafts(ws);
+  let client = null;
+  try { client = (await withAlibabaClient()).client; } catch (error) { return { ok: false, error: String(error.message || error), drafts }; }
+  for (const draft of drafts) {
+    if (!draft.productId) continue;
+    try {
+      const res = await client.productGet(draft.productId);
+      const info = res.product_info || res.data || {};
+      const basic = info.basic_info || info;
+      ops.patchDraft(ws, draft.id, { status: basic.audit_status || basic.status || draft.status, lastError: "" });
+    } catch (error) { ops.patchDraft(ws, draft.id, { lastError: String(error.message || error) }); }
+  }
+  return { ok: true, drafts: ops.loadDrafts(ws) };
+});
+ipcMain.handle("ops:daily-report", () => ops.dailyReport(workspaceDir()));
+ipcMain.handle("ops:audit", (_event, limit) => ops.auditTail(workspaceDir(), limit || 30));
+ipcMain.handle("drafts:list", () => ops.loadDrafts(workspaceDir()));
+ipcMain.handle("drafts:save", (_event, draft) => ops.saveDraft(workspaceDir(), draft || {}));
+ipcMain.handle("drafts:delete", (_event, id) => ops.deleteDraft(workspaceDir(), id));
+ipcMain.handle("queue:list", () => ops.loadQueue(workspaceDir()));
+ipcMain.handle("queue:enqueue", (_event, payload) => ops.enqueue(workspaceDir(), payload || {}));
+ipcMain.handle("queue:clear", () => { ops.saveQueue(workspaceDir(), ops.loadQueue(workspaceDir()).filter((item) => item.status === "pending" || item.status === "running")); return ops.loadQueue(workspaceDir()); });
+ipcMain.handle("queue:run", async (_event, args = {}) => {
+  const ws = workspaceDir();
+  const items = ops.loadQueue(ws);
+  let client;
+  try { client = (await withAlibabaClient()).client; } catch (error) { return { ok: false, error: String(error.message || error), items }; }
+  for (const item of items.filter((x) => x.status === "pending")) {
+    if (item.action === "publish" && args.confirmationText !== "PUBLISH") { ops.updateQueueItem(ws, item.id, { status: "failed", error: "缺少发布确认" }); continue; }
+    if (item.action === "update" && !["PUBLISH", "UPDATE"].includes(args.confirmationText)) { ops.updateQueueItem(ws, item.id, { status: "failed", error: "缺少更新确认" }); continue; }
+    const draft = ops.loadDrafts(ws).find((d) => d.id === item.draftId);
+    if (!draft) { ops.updateQueueItem(ws, item.id, { status: "failed", error: "草稿不存在" }); continue; }
+    ops.updateQueueItem(ws, item.id, { status: "running", attempts: Number(item.attempts || 0) + 1, error: "" });
+    try {
+      let res;
+      if (item.action === "update") res = await client.schemaUpdate({ catId: draft.catId, xml: draft.xml, productId: draft.productId, language: draft.language || "en_US", publishType: draft.publishType || "default", version: draft.version || "trade.1.1" });
+      else res = await client.schemaAdd({ catId: draft.catId, xml: draft.xml, language: draft.language || "en_US", publishType: draft.publishType || "default", version: draft.version || "trade.1.1", draft: item.action !== "publish" });
+      const productId = String(res.product_id ?? res.data?.product_id ?? draft.productId ?? "");
+      ops.patchDraft(ws, draft.id, { productId, status: item.action === "publish" ? "submitted" : item.action === "update" ? "updated" : "draft", lastError: "" });
+      ops.updateQueueItem(ws, item.id, { status: "done", productId, error: "" });
+      ops.appendAudit(ws, "alibaba.queue." + item.action, { draftId: draft.id, productId, action: item.action });
+    } catch (error) {
+      ops.updateQueueItem(ws, item.id, { status: "failed", error: String(error.message || error) });
+      ops.patchDraft(ws, draft.id, { lastError: String(error.message || error) });
+    }
+  }
+  return { ok: true, items: ops.loadQueue(ws) };
 });
 
 // ------------------------------------------------------------ IPC: 对话

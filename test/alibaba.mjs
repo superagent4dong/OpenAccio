@@ -51,14 +51,15 @@ const server = http.createServer((req, res) => {
     return json(res, { access_token: "access-2", refresh_token: "refresh-2", expires_in: 3600, refresh_expires_in: 86400, account: "test-account", user_info: { seller_id: "seller-1", loginId: "tester" } });
   }
   if (params.access_token !== "access-1" && params.access_token !== "access-2") return json(res, { error_response: { code: "InvalidAccessToken", msg: "no token" } }, 401);
-  if (api === "/alibaba/icbu/product/list") {
+  if (api === "alibaba.icbu.product.list") {
     return json(res, { result: { total_item: 2, curr_page: 1, page_size: 20, products: [{ id: "1001", subject: "Product A", status: "approved", category_id: "55", gmt_modified: "2026-12-01" }, { id: "1002", subject: "Product B", status: "draft", category_id: "55" }] } });
   }
-  if (api === "/alibaba/icbu/product/get/v2") return json(res, { product_info: { basic_info: { product_id: params.product_id, title: "Product A" } } });
-  if (api === "/alibaba/icbu/product/status/get/v2") return json(res, { data: { product_id: params.product_id, status: "approved" } });
+  if (api === "alibaba.icbu.product.get") return json(res, { product_info: { basic_info: { product_id: params.product_id, title: "Product A", status: "approved", audit_status: "passed" } } });
+
   if (api === "/alibaba/order/list") return json(res, { value: { total_count: 1, order_list: [{ trade_id: "T1", trade_status: "wait_seller_send", create_date: "2026-12-01" }] } });
   if (api === "/alibaba/order/get") return json(res, { value: { trade_id: params.e_trade_id, trade_status: "wait_seller_send" } });
-  if (api === "/alibaba/icbu/category/get/v2") return json(res, { data: [{ category_id: "55", category_name: "Bottles", level: 1, leaf_category: true }] });
+  if (api === "alibaba.icbu.category.get.new") return json(res, { data: [{ category_id: "55", category_name: "Bottles", level: 1, leaf_category: true }] });
+  if (api === "alibaba.icbu.category.attribute.get") return json(res, { data: { attributes: [{ id: "1", name: "Material", required: true }] } });
   if (api === "alibaba.icbu.product.schema.get") return json(res, { data: "<itemSchema><field name=\"title\"/></itemSchema>" });
   if (api === "alibaba.icbu.product.schema.add.draft") return json(res, { product_id: "P-DRAFT-1", biz_success: true });
   if (api === "alibaba.icbu.product.schema.add") return json(res, { product_id: "P-LIVE-1", biz_success: true });
@@ -76,6 +77,8 @@ const syncBase = `http://127.0.0.1:${port}/sync`;
   assert.ok(url.includes("response_type=code"));
   assert.ok(url.includes("client_id=app-key"));
   assert.ok(url.includes("state=xyz"));
+  assert.ok(url.includes("sp=icbu"));
+  assert.ok(url.includes("force_auth=true"));
   assert.ok(isExpiring({ accessToken: "x", expiresAt: Date.now() + 10000 }));
   assert.equal(isExpiring({ accessToken: "x", expiresAt: Date.now() + 3600000 }), false);
 }
@@ -125,8 +128,10 @@ assert.equal(productList.total, 2);
 assert.equal(productList.products[0].id, "1001");
 const orders = await call("alibaba_order_list", { page_size: 10 });
 assert.equal(orders.orders[0].tradeId, "T1");
-const cats = await call("alibaba_category_get", {});
+const cats = await call("alibaba_category_get", { cat_id: "0" });
 assert.equal(cats.categories[0].category_name, "Bottles");
+const attrs = await call("alibaba_category_attributes", { cat_id: "55" });
+assert.equal(attrs.attributes[0].name, "Material");
 const schema = await call("alibaba_schema_get", { cat_id: "55" });
 assert.ok(schema.schema.includes("itemSchema"));
 const draft = await call("alibaba_publish_product", { cat_id: "55", xml: "<itemSchema/>" });

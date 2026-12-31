@@ -1,7 +1,7 @@
 # 阿里国际站（ICBU）开放平台接入指南：授权、数据读取与商品发布
 
 > 目标：让 OpenAccio 获得店铺授权，读取后台商品/订单数据，并按平台 Schema 上传图片、发布产品。
-> 状态：**v0.3.0 已内置原生连接器**（桌面端「连接器 → 阿里国际站」）：OAuth、本地回调、加密 token、自动刷新、商品/订单/类目只读、图片上传、`schema.get` + `add.draft`、写操作确认与审计。已用本地 mock 网关验证；**真实店铺 AppKey 验证待完成**。
+> 状态：**v0.4.0** 桌面端已内置连接器与发布运营闭环：OAuth、本地回调、加密 token、自动刷新、商品/类目只读、图片上传、`schema.get` + `add.draft` / `add` / `update`、写操作确认与审计、草稿箱/队列/看板/日报。本地 mock 网关全链路通过；**真实店铺 OAuth 仍需店铺主账号在浏览器授权**。
 
 ## 0. 结论先行
 
@@ -154,18 +154,19 @@ const tokens = await call("/auth/token/create", { code: "回调里的code" }, { 
 
 ## 6. 接入 OpenAccio 的设计
 
-### 方案 A：原生连接器（v0.3.0 已实现）
+### 方案 A：原生连接器（v0.3.0 已实现，v0.4.0 补齐运营闭环）
 
 - 设置/连接器页新增“连接阿里国际站”：填写 AppKey / AppSecret，打开授权链接；
 - 本地 `127.0.0.1` 回调接收 `code`（控制台不接受 http 回调时，改用 HTTPS 中转页）；
 - token 用系统凭据加密存储（Electron `safeStorage`），自动刷新；
 - 已实现 Agent 工具：
   - `alibaba_product_list` / `alibaba_product_get` / `alibaba_product_status`
-  - `alibaba_order_list` / `alibaba_order_get`
-  - `alibaba_category_get` / `alibaba_schema_get`
+  - `alibaba_order_list` / `alibaba_order_get`（需要订单权限；当前附件应用未开通）
+  - `alibaba_category_get` / `alibaba_category_attributes` / `alibaba_schema_get`
   - `alibaba_upload_image`
   - `alibaba_publish_product`（默认 `draft=true`；正式发布需 `confirm=true` 且 `confirmation_text=PUBLISH`）
   - `alibaba_audit_log`
+- 桌面端「运营」页：Schema 表单、草稿箱、确认发布/更新、批量队列、审核同步、店铺看板、日报。
 - 写操作记录到工作区 `.openaccio/audit.jsonl`；AppSecret 与 token 用 Electron `safeStorage` 加密。
 
 ### 方案 B：先接开源 MCP 过渡
@@ -194,6 +195,34 @@ const tokens = await call("/auth/token/create", { code: "回调里的code" }, { 
 2. 已审批的 API 清单；
 3. 已登记的回调地址（或允许本地 loopback 回调）；
 4. 要授权的店铺主账号（授权动作由你本人在浏览器完成）。
+
+
+## 6.1 附件应用权限与真实网关探测（2026-12-31）
+
+> 附件中的 AppKey/AppSecret 仅在本机使用，未写入仓库、未上传 GitHub。
+
+应用权限清单（来自附件 API 列表）覆盖：
+
+- 商品：`alibaba.icbu.product.list`、`product.get`、`product.update`、`schema.get`、`schema.add`、`schema.add.draft`、`schema.update`、`product.schema.render`、`product.schema.render.draft` 等；
+- 类目：`alibaba.icbu.category.get.new`、`category.attribute.get`、`category.attr.get`、`category.level.attr.get`、`category.schema.level.get`；
+- 图片：`alibaba.icbu.photobank.upload`、`photobank.list`、`photobank.group.operate`；
+- 其他：商品分组、橱窗、视频、库存、商品质量分等。
+- **不含订单接口**（`alibaba.icbu.order.*` 未出现在清单中）。
+
+本机探测结果：
+
+- 授权地址：`https://open-api.alibaba.com/oauth/authorize`，带 `sp=icbu` 与 `force_auth=true`；
+- 回调地址：`https://www.alibaba.com`（非本地 loopback，因此需手动粘贴 `code`，或在控制台改为可接收的 HTTPS 回调）；
+- AppKey 可被 `open-api.alibaba.com/rest` 识别：伪造 key 返回 `InvalidAppKey`，附件 key 返回 `ServiceUnavailable`（ISP）；
+- 用无效 code 调 `/auth/token/create` 仍返回 `ServiceUnavailable`，因此**必须使用真实授权 code** 才能获取 token；
+- 真实 token 获取与商品/订单读取尚未完成（等待授权 code）。
+
+## 6.2 需要你提供的最小信息
+
+1. 用店铺**主账号**打开连接器生成的授权链接并同意授权；
+2. 授权后把跳转 URL 中的 `code` 粘贴回连接器（或提供可接收回调的 HTTPS 地址）；
+3. 如要读订单：在开放平台为应用申请订单 API 权限；
+4. 不需要把 AppSecret/密码发在聊天或 issue 里（已通过附件提供，仓库不保存）。
 
 ## 7. 常见坑
 

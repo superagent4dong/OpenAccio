@@ -30,9 +30,13 @@
 | 21 | 报告/交付 | 看板、竞品报告、站内 artifact | `accio_report_save` + `.openaccio/artifacts` | ✅ | 无看板 UI |
 | 22 | 设备配对/手机 | pairings、mobile-bind、desktop-cloud | — | ⬜ | 未实现 |
 | 23 | 同步 | 会话/消息云同步、云端配置 | 本地文件；git 可同步 | 🟡 | 无云端同步 |
-| 24 | 自动更新 | electron-updater | git/npm | 🟡 | — |
+| 24 | 自动更新 | electron-updater | GitHub Releases 检查 + SHA-256 校验 + 重启替换 | ✅ | Windows 真机待验；失败保留当前版本 |
 | 25 | 观察/诊断 | `/debug/*` 85 条、日志上传、运行时诊断 | `openaccio doctor`、`openaccio status` | 🟡 | 无远程诊断/遥测 |
-| 26 | 测试 | 未知（未见公开测试） | `npm test`（离线 14 步 demo + 单测） + `npm run test:e2e`（真实模型） | ✅ | 端到端已验证 |
+| 26 | 测试 | 未知（未见公开测试） | `npm test`（unit/tools/mcp/alibaba/library/updates/ops/demo） + `npm run test:e2e`（真实模型） | ✅ | 端到端已验证 |
+| 27 | 资料库 | 工作区/资料 | 双向编辑、保存、删除、revision 冲突检测与重试 | ✅ | 已实现 |
+| 28 | 发布运营闭环 | 工作台/看板/日报 | Schema 表单、草稿箱、确认发布/更新、批量队列、审核同步、看板与日报 | 🟡 | Schema 为 XML 编辑，字段化表单待 v0.4.2；真实店铺待授权 |
+| 29 | 桌面 UI 自动化 | 内置浏览器 + 页面操作 | sbroenne / CursorTouch MCP 预设、连接测试与工具数显示 | ✅ | 需安装对应 MCP；sbroenne 可一键下载，CursorTouch 需 uv |
+| 30 | 上游跟进 | 未知 | `upstream-check.mjs` + 每周 GitHub Action + `docs/UPSTREAM.md` | ✅ | 已实现 |
 
 ## 当前差异（重点）
 

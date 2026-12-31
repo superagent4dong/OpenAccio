@@ -1,0 +1,38 @@
+name: Upstream Check
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  upstream:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check upstream versions
+        run: |
+          node scripts/upstream-check.mjs > upstream.json
+          cat upstream.json
+      - name: Create issue when an upstream update is detected
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if grep -q "\"update\": true" upstream.json; then
+            gh label create upstream --color 1d76db --description "Upstream version tracking" 2>/dev/null || true
+            EXISTING=$(gh issue list --state open --label upstream --search "Upstream update detected" --json number --jq ".[].number" | head -1)
+            if [ -z "$EXISTING" ]; then
+              TITLE="Upstream update detected $(date -u +%F)"
+              BODY=$(printf "Automated check found a newer upstream version.\n\n```json\n%s\n```\n\nSee docs/UPSTREAM.md for the follow-up checklist." "$(cat upstream.json)")
+              gh issue create --title "$TITLE" --body "$BODY" --label upstream
+            else
+              gh issue comment "$EXISTING" --body "$(printf "New check:\n\n```json\n%s\n```" "$(cat upstream.json)")"
+            fi
+          fi

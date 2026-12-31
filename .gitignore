@@ -7,3 +7,7 @@ demo-workspace/
 .DS_Store
 release/
 .cache/
+# private test credentials / attachments
+测试用.txt
+API列表.txt
+docs/private/

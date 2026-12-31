@@ -1,0 +1,27 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createRequire } from "node:module";
+const require = createRequire(import.meta.url);
+const library = require("../gui/lib/library.js");
+const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "openaccio-lib-"));
+const created = library.saveItem(workspace, { kind: "artifact", title: "选品结论", content: "机会评分 78" });
+assert.equal(created.conflict, false);
+assert.ok(created.item.id.endsWith(".md"));
+assert.ok(created.item.content.startsWith("# 选品结论"));
+const read = library.readItem(workspace, "artifact", created.item.id);
+assert.equal(read.revision, created.item.revision);
+// simulate external change
+fs.writeFileSync(path.join(workspace, ".openaccio", "artifacts", created.item.id), "# 外部修改\n", "utf8");
+const conflict = library.saveItem(workspace, { kind: "artifact", id: created.item.id, content: "# 我的修改", expectedRevision: created.item.revision });
+assert.equal(conflict.conflict, true);
+assert.ok(conflict.current.content.includes("外部修改"));
+const forced = library.saveItem(workspace, { kind: "artifact", id: created.item.id, content: "# 我的修改", expectedRevision: undefined });
+assert.equal(forced.conflict, false);
+assert.ok(forced.item.content.includes("我的修改"));
+const skill = library.saveItem(workspace, { kind: "skill", id: "demo-skill", content: "---\nname: demo\ndescription: d\n---\n" });
+assert.equal(skill.item.kind, "skill");
+assert.equal(library.readItem(workspace, "skill", "demo-skill").content.includes("name: demo"), true);
+assert.equal(library.deleteItem(workspace, "artifact", created.item.id).deleted, true);
+console.log("library tests passed");

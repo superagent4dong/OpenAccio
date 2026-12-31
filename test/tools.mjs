@@ -20,7 +20,7 @@ const NAMES = [
   "accio_automation_create", "accio_automation_list", "accio_automation_run", "accio_automation_toggle",
   "accio_skill_list", "accio_skill_read", "accio_memory_save", "accio_memory_search",
   "alibaba_status", "alibaba_product_list", "alibaba_product_get", "alibaba_product_status",
-  "alibaba_order_list", "alibaba_order_get", "alibaba_category_get", "alibaba_schema_get",
+  "alibaba_order_list", "alibaba_order_get", "alibaba_category_get", "alibaba_category_attributes", "alibaba_schema_get",
   "alibaba_upload_image", "alibaba_publish_product", "alibaba_audit_log",
   "accio_report_save", "accio_workspace_status",
 ];

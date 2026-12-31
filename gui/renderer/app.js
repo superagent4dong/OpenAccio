@@ -17,6 +17,7 @@
     { id: "plugins", label: "插件", icon: "plug" },
     { id: "connectors", label: "连接器", icon: "link" },
     { id: "automations", label: "自动任务", icon: "clock" },
+    { id: "operations", label: "运营", icon: "chart" },
     { id: "design", label: "设计", icon: "pen" },
     { id: "phone", label: "手机遥控电脑", icon: "phone" },
     { id: "sourcing", label: "采购", icon: "cart" },
@@ -100,6 +101,7 @@
     stop: '<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/>',
     check: '<path d="M20 6L9 17l-5-5"/>',
     link: '<path d="M10 13a5 5 0 0 0 7.07 0l2-2a5 5 0 0 0-7.07-7.07l-1.5 1.5"/><path d="M14 11a5 5 0 0 0-7.07 0l-2 2a5 5 0 0 0 7.07 7.07l1.5-1.5"/>',
+    chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   };
 
   function icon(name, size) {
@@ -138,6 +140,11 @@
     alibabaDraft: { appKey: "", appSecret: "", redirectUri: "", apiBase: "", syncBase: "", authBase: "", code: "" },
     alibabaAuthInfo: null,
     alibabaNotice: "",
+    library: { kind: "artifact", id: "", title: "", content: "", revision: "", editing: false, conflict: false, error: "", notice: "" },
+    ops: { dashboard: null, drafts: [], queue: [], schema: { title: "", catId: "", language: "en_US", publishType: "default", version: "trade.1.1", xml: "", productId: "" }, error: "", notice: "", busy: false },
+    update: { info: null, downloaded: false, downloading: false, progress: 0, error: "" },
+    confirm: null,
+    mcpStatus: {},
   };
 
   function uid(prefix) { return prefix + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7); }
@@ -295,6 +302,7 @@
   }
 
   function pageHead(title, desc) { return '<div class="page-head"><h1>' + esc(title) + '</h1><p>' + esc(desc) + '</p></div>'; }
+  function statCard(label, value) { return '<div class="card"><div class="hint">' + esc(label) + '</div><div style="font-size:22px;font-weight:700;margin-top:4px">' + esc(String(value == null ? 0 : value)) + '</div></div>'; }
 
   function viewHtml() {
     if (state.view === "chat") return chatViewHtml();
@@ -320,11 +328,14 @@
       const status = ali.authorized ? "已授权" : ali.configured ? "未授权" : "未配置";
       return '<div class="stage page">' + pageHead("连接器", "连接阿里国际站与 MCP 服务；配置保存后下一轮对话生效。") +
         '<div class="card" style="margin-bottom:14px"><div class="row"><div class="grow"><h3>阿里国际站（ICBU）</h3><p>OAuth 授权后可读取商品/订单/类目、上传图片、按 schema 创建商品草稿；正式发布需二次确认并记审计。</p></div><span class="pill' + (ali.authorized ? "" : " warn") + '">' + status + '</span></div><div class="meta"><button class="btn small primary" data-action="alibaba-open">配置 / 授权</button>' + (ali.configured ? '<button class="btn small" data-action="alibaba-test">测试连接</button>' : "") + '</div></div>' +
-        '<div class="card"><div class="row"><div class="grow"><h3>MCP 连接器</h3><p>本地 stdio 或远端 streamable-http；写入 DSH profile 的 cordis.patch.yml。</p></div><button class="btn small primary" data-action="mcp-new">添加 MCP</button></div>' +
+        '<div class="card"><div class="row"><div class="grow"><h3>MCP 连接器</h3><p>本地 stdio 或远端 streamable-http；保存后写入 DSH profile，下一轮对话生效。桌面 UI 自动化 MCP（sbroenne / CursorTouch）可一键添加。</p></div><div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn small" data-action="mcp-install-sbroenne">安装 sbroenne Windows MCP</button><button class="btn small" data-action="mcp-add-cursortouch">添加 CursorTouch（需 uv）</button><button class="btn small primary" data-action="mcp-new">添加 MCP</button></div></div>' +
         (mcp.length === 0 ? '<div class="empty" style="padding:24px 8px"><div class="big">还没有 MCP 连接器</div><p>点击「添加 MCP」配置第一个服务。</p></div>' :
           mcp.map(function (m) {
             const target = m.transport === "stdio" ? (m.command + " " + (m.args || []).join(" ")) : (m.url || "");
-            return '<div class="list-row"><div class="grow"><div class="title">' + esc(m.name) + ' <span class="pill' + (m.enabled === false ? " off" : "") + '">' + (m.enabled === false ? "已停用" : "已启用") + '</span></div><div class="sub">' + esc(target) + '</div></div><button class="btn small" data-action="mcp-edit" data-id="' + esc(m.id) + '">编辑</button><button class="switch' + (m.enabled !== false ? " on" : "") + '" data-action="mcp-toggle" data-id="' + esc(m.id) + '" title="启用/停用"></button><button class="btn small" data-action="mcp-delete" data-id="' + esc(m.id) + '">删除</button></div>';
+            const st = state.mcpStatus[m.id] || { status: "idle" };
+            const stText = st.status === "ok" ? ("已连接 · " + (st.tools || []).length + " 个工具") : st.status === "testing" ? "测试中…" : st.status === "error" ? "连接失败" : "未测试";
+            const stClass = st.status === "ok" ? "" : st.status === "error" ? " warn" : " off";
+            return '<div class="list-row"><div class="grow"><div class="title">' + esc(m.name) + ' <span class="pill' + (m.enabled === false ? " off" : "") + '">' + (m.enabled === false ? "已停用" : "已启用") + '</span> <span class="pill' + stClass + '">' + esc(stText) + '</span></div><div class="sub">' + esc(target) + (st.status === "error" && st.error ? " · " + esc(st.error) : "") + '</div></div><button class="btn small" data-action="mcp-test" data-id="' + esc(m.id) + '"' + (m.enabled === false ? " disabled" : "") + '>测试</button><button class="btn small" data-action="mcp-edit" data-id="' + esc(m.id) + '">编辑</button><button class="switch' + (m.enabled !== false ? " on" : "") + '" data-action="mcp-toggle" data-id="' + esc(m.id) + '" title="启用/停用"></button><button class="btn small" data-action="mcp-delete" data-id="' + esc(m.id) + '">删除</button></div>';
           }).join("")) +
         '</div></div>';
     }
@@ -353,11 +364,76 @@
       return '<div class="stage page">' + pageHead("采购", "选品、供应商与上架工作流。") + '<div class="quick-grid">' + items.map((c) => '<button class="card clickable" data-action="quick" data-text="' + esc(c[2]) + '"><h3>' + esc(c[0]) + '</h3><p>' + esc(c[1]) + '</p><div class="meta"><span class="pill">开始</span></div></button>').join("") + '</div></div>';
     }
     if (state.view === "library") {
+      const lib = state.library;
       const artifacts = state.workspaceInfo.artifacts || [];
       const skills = state.workspaceInfo.skills || [];
-      return '<div class="stage page">' + pageHead("资料库", "工作区里的交付物与本地技能。") + '<div class="split"><div><h3 style="font-size:13px">交付物</h3>' +
-        (artifacts.length ? artifacts.map((a) => '<div class="artifact"><div class="name">' + esc(a.title) + '</div><div class="preview">' + esc((a.preview || "").replace(/^#.*\n/, "")) + '</div></div>').join("") : '<div class="empty" style="padding:26px 8px">还没有交付物</div>') + '</div><div><h3 style="font-size:13px">技能</h3>' +
-        (skills.length ? skills.map((s) => '<div class="artifact"><div class="name">' + esc(s.name) + '</div><div class="preview">' + esc(s.description) + '</div></div>').join("") : '<div class="empty" style="padding:26px 8px">还没有本地技能</div>') + '</div></div></div>';
+      const itemBtn = (kind, id, title, sub) => '<button class="lib-item" style="border:0;background:transparent;text-align:left;cursor:pointer" data-action="lib-open" data-kind="' + kind + '" data-id="' + esc(id) + '"><div class="grow"><div class="title">' + esc(title) + '</div><div class="sub">' + esc(sub || "") + '</div></div></button>';
+      let editor = '<div class="empty" style="padding:30px 8px"><div class="big">选择左侧资料进行编辑</div><p>支持交付物与技能的双向读写。</p></div>';
+      if (lib.editing) {
+        editor = '<div>' +
+          (lib.error ? '<div class="alert">' + esc(lib.error) + '</div>' : "") +
+          (lib.notice ? '<div class="alert ok">' + esc(lib.notice) + '</div>' : "") +
+          (lib.conflict ? '<div class="alert">保存冲突：文件已被其他窗口/进程修改。<button class="btn small" data-action="lib-force-save">覆盖保存</button> <button class="btn small" data-action="lib-reload">重新加载</button></div>' : "") +
+          '<div class="field"><label>标题（' + (lib.kind === "skill" ? "技能" : "交付物") + (lib.id ? "：" + esc(lib.id) : "：新建") + '）</label><input data-field="library.title" value="' + esc(lib.title) + '" placeholder="标题" /></div>' +
+          '<div class="field"><label>内容</label><textarea data-field="library.content" rows="18">' + esc(lib.content) + '</textarea></div>' +
+          '<div class="row"><button class="btn primary" data-action="lib-save">保存</button><button class="btn" data-action="lib-delete"' + (lib.id ? "" : " disabled") + '>删除</button><span class="hint" style="margin-left:auto">revision: ' + esc((lib.revision || "").slice(0, 12)) + '</span></div>' +
+          '</div>';
+      }
+      return '<div class="stage page">' + pageHead("资料库", "工作区里的交付物与本地技能，支持编辑、保存与冲突处理。") +
+        '<div class="row" style="margin-bottom:10px"><button class="btn small primary" data-action="lib-new">新建交付物</button><button class="btn small" data-action="lib-new-skill">新建技能</button><button class="btn small" data-action="lib-refresh">刷新列表</button></div>' +
+        '<div class="split"><div><h3 style="font-size:13px">交付物</h3>' +
+        (artifacts.length ? artifacts.map((a) => itemBtn("artifact", a.name, a.title, a.name)).join("") : '<div class="empty" style="padding:26px 8px">还没有交付物</div>') +
+        '</div><div><h3 style="font-size:13px">技能</h3>' +
+        (skills.length ? skills.map((s) => itemBtn("skill", s.id, s.name, s.description)).join("") : '<div class="empty" style="padding:26px 8px">还没有本地技能</div>') +
+        '</div></div>' +
+        '<div class="card" style="margin-top:14px">' + editor + '</div></div>';
+    }
+    if (state.view === "operations") {
+      const ops = state.ops;
+      const dash = ops.dashboard || {};
+      const s = ops.schema;
+      const recent = function (list, render) { return list && list.length ? list.map(render).join("") : '<div class="hint" style="padding:8px 0">暂无数据</div>'; };
+      return '<div class="stage page">' + pageHead("发布与运营", "类目 Schema 表单、草稿箱、人工确认后发布/更新、批量队列、审核同步与店铺日报。") +
+        (ops.error ? '<div class="alert">' + esc(ops.error) + '</div>' : "") +
+        (ops.notice ? '<div class="alert ok">' + esc(ops.notice) + '</div>' : "") +
+        '<div class="card-grid three" style="margin-bottom:12px">' + statCard("商品", dash.products) + statCard("订单", dash.orders) + statCard("本地草稿", dash.drafts) + statCard("已提交", dash.published) + statCard("队列待处理", dash.queuePending) + statCard("队列失败", dash.queueFailed) + '</div>' +
+        '<div class="row" style="margin-bottom:12px;flex-wrap:wrap"><button class="btn small" data-action="ops-refresh">刷新</button><button class="btn small" data-action="ops-sync">同步商品/订单</button><button class="btn small" data-action="ops-sync-status">同步审核状态</button><button class="btn small" data-action="ops-daily">生成日报</button><span class="hint">上次同步：' + esc(dash.syncedAt || "未同步") + '</span></div>' +
+        (dash.errors && dash.errors.length ? '<div class="alert">' + dash.errors.map(function (x) { return esc(x); }).join("<br>") + '</div>' : "") +
+        '<div class="card" style="margin-bottom:12px"><h3>类目 Schema 表单</h3>' +
+          '<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px">' +
+            '<input class="grow" data-field="ops.title" value="' + esc(s.title) + '" placeholder="草稿标题" />' +
+            '<input style="width:120px" data-field="ops.catId" value="' + esc(s.catId) + '" placeholder="类目 cat_id" />' +
+            '<button class="btn small primary" data-action="ops-schema-get">获取 Schema</button>' +
+          '</div>' +
+          '<div class="field" style="margin-top:10px"><label>商品 XML（itemSchema）</label><textarea data-field="ops.xml" rows="10" placeholder="点击“获取 Schema”后按规则填写；或从草稿箱载入">' + esc(s.xml) + '</textarea></div>' +
+          '<div class="row" style="gap:8px;flex-wrap:wrap"><input style="width:180px" data-field="ops.productId" value="' + esc(s.productId) + '" placeholder="product_id（更新用）" />' +
+            '<input style="width:90px" data-field="ops.language" value="' + esc(s.language) + '" placeholder="en_US" />' +
+            '<input style="width:100px" data-field="ops.publishType" value="' + esc(s.publishType) + '" placeholder="default" />' +
+            '<input style="width:100px" data-field="ops.version" value="' + esc(s.version) + '" placeholder="trade.1.1" />' +
+          '</div>' +
+          '<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px">' +
+            '<button class="btn small" data-action="ops-save-draft">保存本地草稿</button>' +
+            '<button class="btn small primary" data-action="ops-create-draft">创建平台草稿</button>' +
+            '<button class="btn small" data-action="ops-publish">发布（需确认）</button>' +
+            '<button class="btn small" data-action="ops-update">更新（需确认）</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="card" style="margin-bottom:12px"><h3>草稿箱（' + (ops.drafts.length || 0) + '）</h3>' +
+          (ops.drafts.length ? ops.drafts.map(function (d) {
+            return '<div class="list-row"><div class="grow"><div class="title">' + esc(d.title || "未命名") + ' <span class="pill">' + esc(d.status || "local") + '</span></div><div class="sub">类目 ' + esc(d.catId || "-") + (d.productId ? " · product_id=" + esc(d.productId) : "") + (d.lastError ? " · 错误：" + esc(d.lastError) : "") + '</div></div><button class="btn small" data-action="ops-load-draft" data-id="' + esc(d.id) + '">载入</button><button class="btn small" data-action="ops-enqueue" data-id="' + esc(d.id) + '">加入队列</button><button class="btn small" data-action="ops-publish-draft" data-id="' + esc(d.id) + '">发布</button><button class="btn small" data-action="ops-delete-draft" data-id="' + esc(d.id) + '">删除</button></div>';
+          }).join("") : '<div class="empty" style="padding:20px">还没有草稿</div>') +
+        '</div>' +
+        '<div class="card" style="margin-bottom:12px"><h3>批量队列（' + (ops.queue.length || 0) + '）</h3>' +
+          '<div class="row" style="margin-bottom:8px"><button class="btn small" data-action="ops-queue-run">执行队列（需确认 PUBLISH）</button><button class="btn small" data-action="ops-queue-clear">清空已完成</button></div>' +
+          (ops.queue.length ? ops.queue.map(function (q) { return '<div class="list-row"><div class="grow"><div class="title">' + esc(q.action) + ' <span class="pill' + (q.status === "failed" ? " warn" : "") + '">' + esc(q.status) + '</span></div><div class="sub">draft=' + esc(q.draftId) + (q.productId ? " · product_id=" + esc(q.productId) : "") + (q.error ? " · " + esc(q.error) : "") + '</div></div></div>'; }).join("") : '<div class="empty" style="padding:20px">队列为空</div>') +
+        '</div>' +
+        '<div class="card"><h3>店铺看板 / 最近</h3><div class="split"><div><h3 style="font-size:12px">最近商品</h3>' +
+          recent(dash.recentProducts, function (p) { return '<div class="artifact"><div class="name">' + esc(p.title || p.id) + ' <span class="pill">' + esc(p.status || "-") + '</span></div><div class="preview">id=' + esc(p.id) + '</div></div>'; }) +
+          '</div><div><h3 style="font-size:12px">最近订单</h3>' +
+          recent(dash.recentOrders, function (o) { return '<div class="artifact"><div class="name">' + esc(o.tradeId || "-") + ' <span class="pill">' + esc(o.status || "-") + '</span></div></div>'; }) +
+          '</div></div><h3 style="font-size:12px;margin-top:10px">最近审计</h3>' +
+          recent(dash.recentAudit, function (a) { return '<div class="artifact"><div class="name">' + esc(a.action || "") + '</div><div class="preview">' + esc(a.ts || "") + (a.productId ? " · product_id=" + esc(a.productId) : "") + '</div></div>'; }) +
+        '</div></div>';
     }
     if (state.view === "channels") {
       const chans = [["微信", "扫码绑定与消息收发"], ["钉钉", "群机器人与单聊"], ["飞书", "群聊与审批"], ["Telegram", "Bot 接入"], ["Discord", "Bot 接入"]];
@@ -379,6 +455,7 @@
       '<div class="field"><label>DeepSeek API Key</label><input type="password" data-field="apiKey" placeholder="sk-..." value="' + esc(state.config.apiKey) + '" /></div>' +
       '<div class="field"><label>工作目录</label><div class="row"><input class="grow" data-field="workspace" value="' + esc(state.config.workspace) + '" /><button class="btn small" data-action="choose-workspace">选择</button></div><div class="hint">所有会话与 .openaccio 数据都保存在这个目录。</div></div>' +
       '<div class="field"><label>权限模式</label><select data-field="permission"><option value="full"' + (state.config.permission === "full" ? " selected" : "") + '>完全访问（可运行命令与写文件）</option><option value="workspace"' + (state.config.permission === "workspace" ? " selected" : "") + '>仅工作区写入</option></select></div>' +
+      '<div class="field"><label>版本与更新</label><div class="row"><div class="grow"><div class="status-line">当前版本 v' + esc(state.version) + '</div><div class="hint">' + (state.update.info ? "发现新版本 v" + esc(state.update.info.latestVersion) : state.update.error ? esc(state.update.error) : "已是最新（或尚未检查）") + '</div></div><button class="btn small" data-action="update-check">检查更新</button>' + (state.update.downloaded ? '<button class="btn small primary" data-action="update-install">重启更新</button>' : state.update.info ? '<button class="btn small primary" data-action="update-download">下载</button>' : '') + '</div></div>' +
       '<div class="field"><label>AI 运行时</label><div class="row"><div class="grow"><div class="status-line"><span class="status-dot ' + (ready ? "ok" : "bad") + '"></span>' + statusText + '</div><div class="hint">' + (ready ? "DSH 已可用。" : "首次安装会下载约 800MB 依赖，需要网络，通常 1-3 分钟。") + '</div></div><button class="btn small' + (ready ? "" : " primary") + '" data-action="install-runtime"' + (state.runtimeInstalling ? " disabled" : "") + '>' + (state.runtimeInstalling ? "安装中…" : ready ? "重新安装" : "一键安装运行时") + '</button></div>' +
       (state.runtimeLog ? '<div class="log" id="runtime-log">' + esc(state.runtimeLog) + '</div>' : "") + '</div>' +
       '<div class="modal-actions"><button class="btn" data-action="close-modal">稍后</button><button class="btn primary" data-action="save-settings">' + (isSetup ? "保存并开始" : "保存") + '</button></div>' +
@@ -459,11 +536,31 @@
       '<div class="modal-actions"><button class="btn" data-action="close-modal">关闭</button><button class="btn primary" data-action="alibaba-save">保存配置</button></div></div></div>';
   }
 
+  function confirmModalHtml() {
+    const c = state.confirm || { title: "确认写操作", message: "", phrase: "PUBLISH" };
+    return '<div class="overlay"><div class="modal"><h2>' + esc(c.title) + '</h2>' +
+      '<div class="sub">' + esc(c.message || "") + '</div>' +
+      (state.modalError ? '<div class="alert">' + esc(state.modalError) + '</div>' : "") +
+      '<div class="field"><label>请输入 <b>' + esc(c.phrase) + '</b> 确认</label><input data-field="confirm.text" value="' + esc(c.text || "") + '" placeholder="' + esc(c.phrase) + '" /></div>' +
+      '<div class="modal-actions"><button class="btn" data-action="close-modal">取消</button><button class="btn primary" data-action="confirm-run">确认执行</button></div></div></div>';
+  }
+
+  function updateBannerHtml() {
+    const u = state.update;
+    if (!u.info && u.error) return '<div class="update-banner err">更新检查失败：' + esc(u.error) + '</div>';
+    if (!u.info) return "";
+    return '<div class="update-banner"><div class="grow"><b>发现新版本 v' + esc(u.info.latestVersion) + '</b>（当前 v' + esc(state.version) + '）' + (u.downloaded ? " 已下载并通过 SHA-256 校验。" : "") + (u.error ? " " + esc(u.error) : "") + '</div>' +
+      (u.downloading ? '<span class="pill">下载中 <span id="update-progress">' + (u.progress || 0) + '%</span></span>' :
+        u.downloaded ? '<button class="btn small primary" data-action="update-install">立即重启更新</button>' :
+        '<button class="btn small primary" data-action="update-download">下载并更新</button>') +
+      '<button class="btn small" data-action="update-dismiss">忽略</button></div>';
+  }
+
   function render() {
     const appRoot = document.getElementById("app");
-    appRoot.innerHTML = sidebarHtml() + '<main class="main">' + topbarHtml() + '<div class="content" id="content">' + viewHtml() + '</div></main>';
+    appRoot.innerHTML = sidebarHtml() + '<main class="main">' + topbarHtml() + '<div class="content" id="content">' + updateBannerHtml() + viewHtml() + '</div></main>';
     const modalRoot = document.getElementById("modal-root");
-    modalRoot.innerHTML = state.modal === "mcp" ? mcpModalHtml() : state.modal === "alibaba" ? alibabaModalHtml() : state.modal ? settingsModalHtml() : "";
+    modalRoot.innerHTML = state.modal === "mcp" ? mcpModalHtml() : state.modal === "alibaba" ? alibabaModalHtml() : state.modal === "confirm" ? confirmModalHtml() : state.modal ? settingsModalHtml() : "";
     const ta = document.querySelector(".composer textarea");
     if (ta) { ta.value = state.draft; autoGrow(ta); }
     if (state.runtimeInstalling || state.runtimeLog) {
@@ -585,6 +682,13 @@
       render();
     });
   }
+  if (api.onUpdateProgress) {
+    api.onUpdateProgress(function (payload) {
+      state.update.progress = payload && payload.total ? Math.round(payload.received / payload.total * 100) : 0;
+      const el = document.getElementById("update-progress");
+      if (el) el.textContent = state.update.progress + "%";
+    });
+  }
   api.onChatLog(({ line }) => { if (line) console.log("[dsh]", line); });
   api.onRuntimeLog((line) => {
     state.runtimeLog = (state.runtimeLog + String(line || "")).slice(-12000);
@@ -625,6 +729,7 @@
     if (view === "automations" || view === "library") {
       try { state.workspaceInfo = await api.workspaceInfo(); } catch { /* ignore */ }
     }
+    if (view === "operations") { await loadOps(); }
     render();
   }
 
@@ -651,6 +756,8 @@
       const res = await api.mcpSave(next);
       state.mcpServers = res.servers || next;
       state.modal = null; state.modalError = ""; state.mcpDraft = null;
+      const saved = state.mcpServers.find(function (s) { return s.name === name; });
+      if (saved) await testMcp(saved);
       return true;
     } catch (error) {
       state.modalError = "保存失败：" + String(error && error.message ? error.message : error);
@@ -673,6 +780,140 @@
     } catch (error) {
       state.modalError = "保存失败：" + String(error && error.message ? error.message : error);
       return false;
+    }
+  }
+
+  async function loadOps() {
+    try {
+      const results = await Promise.all([api.draftsList(), api.queueList(), api.opsDashboard()]);
+      state.ops.drafts = results[0] || [];
+      state.ops.queue = results[1] || [];
+      state.ops.dashboard = results[2] || null;
+    } catch (error) { state.ops.error = String(error && error.message ? error.message : error); }
+  }
+
+  function openConfirm(action, title, message, phrase, payload) {
+    state.confirm = { action: action, title: title, message: message, phrase: phrase, payload: payload || null, text: "" };
+    state.modal = "confirm"; state.modalError = ""; render();
+  }
+
+  async function runConfirm() {
+    const c = state.confirm;
+    if (!c) return;
+    if (String((c.text || "")).trim() !== c.phrase) { state.modalError = "确认文本不匹配"; render(); return; }
+    state.modal = null; state.modalError = "";
+    const s = state.ops.schema;
+    try {
+      if (c.action === "publish-current") {
+        const res = await api.alibabaSchemaAdd({ catId: s.catId, xml: s.xml, language: s.language, publishType: s.publishType, version: s.version, draft: false, confirm: true, confirmationText: "PUBLISH" });
+        const pid = String(res.product_id ?? res.data?.product_id ?? "");
+        await api.draftsSave({ title: s.title || ("类目 " + s.catId), catId: s.catId, xml: s.xml, language: s.language, publishType: s.publishType, version: s.version, productId: pid, status: "submitted" });
+        state.ops.notice = "已提交发布：" + (pid || "已提交");
+      } else if (c.action === "update-current") {
+        const res = await api.alibabaSchemaUpdate({ catId: s.catId, xml: s.xml, productId: s.productId, language: s.language, publishType: s.publishType, version: s.version, confirm: true, confirmationText: "UPDATE" });
+        state.ops.notice = "已提交更新：" + String(res.product_id ?? res.data?.product_id ?? s.productId ?? "");
+      } else if (c.action === "publish-draft") {
+        const draft = state.ops.drafts.find(function (d) { return d.id === c.payload; });
+        if (!draft) throw new Error("草稿不存在");
+        const res = await api.alibabaSchemaAdd({ catId: draft.catId, xml: draft.xml, language: draft.language || "en_US", publishType: draft.publishType || "default", version: draft.version || "trade.1.1", draft: false, confirm: true, confirmationText: "PUBLISH" });
+        const pid = String(res.product_id ?? res.data?.product_id ?? draft.productId ?? "");
+        await api.draftsSave(Object.assign({}, draft, { productId: pid, status: "submitted" }));
+        state.ops.notice = "草稿已提交发布：" + (pid || draft.title);
+      } else if (c.action === "queue-run") {
+        const res = await api.queueRun({ confirmationText: c.phrase });
+        state.ops.notice = res.ok ? "队列执行完成" : ("队列执行失败：" + (res.error || ""));
+      }
+    } catch (error) { state.ops.error = String(error && error.message ? error.message : error); }
+    await loadOps();
+    render();
+  }
+
+  async function checkUpdate(silent) {
+    try {
+      const info = await api.updateCheck();
+      if (info && info.error) { if (!silent) { state.update.error = info.error; render(); } return; }
+      state.update.info = info && info.available ? info : null;
+      if (!state.update.info) state.update.downloaded = false;
+      if (!silent) { state.update.error = ""; render(); }
+    } catch (error) { if (!silent) { state.update.error = String(error && error.message ? error.message : error); render(); } }
+  }
+
+  async function downloadUpdate() {
+    if (state.update.downloading) return;
+    state.update.downloading = true; state.update.progress = 0; state.update.error = ""; render();
+    try {
+      const res = await api.updateDownload();
+      state.update.downloading = false;
+      if (res && res.ok) { state.update.downloaded = true; state.update.progress = 100; }
+      else { state.update.error = (res && res.error) || "下载失败"; }
+    } catch (error) { state.update.downloading = false; state.update.error = String(error && error.message ? error.message : error); }
+    render();
+  }
+
+  async function installUpdate() {
+    try {
+      const res = await api.updateInstall();
+      if (!res || !res.ok) { state.update.error = (res && res.error) || "安装失败"; render(); }
+    } catch (error) { state.update.error = String(error && error.message ? error.message : error); render(); }
+  }
+
+  async function loadLibraryItem(kind, id) {
+    try {
+      const res = await api.libraryRead(kind, id);
+      if (!res || res.ok === false) { state.library.error = (res && res.error) || "读取失败"; render(); return; }
+      const item = res.item;
+      state.library = { kind: item.kind, id: item.id, title: item.title, content: item.content, revision: item.revision, editing: true, conflict: false, error: "", notice: "" };
+    } catch (error) { state.library.error = String(error && error.message ? error.message : error); }
+    render();
+  }
+
+  async function saveLibrary(force) {
+    const lib = state.library;
+    try {
+      const res = await api.librarySave({ kind: lib.kind, id: lib.id || undefined, title: lib.title, content: lib.content, expectedRevision: force ? undefined : (lib.revision || undefined) });
+      if (res && res.conflict) { state.library.conflict = true; state.library.error = "保存冲突：文件已被其他窗口/进程修改"; render(); return; }
+      if (!res || res.ok === false) { state.library.error = (res && res.error) || "保存失败"; render(); return; }
+      const item = res.item;
+      state.library = { kind: item.kind, id: item.id, title: item.title, content: item.content, revision: item.revision, editing: true, conflict: false, error: "", notice: "已保存" };
+      state.workspaceInfo = await api.workspaceInfo();
+    } catch (error) { state.library.error = String(error && error.message ? error.message : error); }
+    render();
+  }
+
+  async function deleteLibrary() {
+    const lib = state.library;
+    if (!lib.id) return;
+    try {
+      await api.libraryDelete(lib.kind, lib.id);
+      state.library = { kind: lib.kind, id: "", title: "", content: "", revision: "", editing: false, conflict: false, error: "", notice: "已删除" };
+      state.workspaceInfo = await api.workspaceInfo();
+    } catch (error) { state.library.error = String(error && error.message ? error.message : error); }
+    render();
+  }
+
+  async function testMcp(server) {
+    if (!server) return;
+    state.mcpStatus[server.id] = { status: "testing" }; render();
+    const res = await api.mcpTest(server);
+    state.mcpStatus[server.id] = res && res.ok ? { status: "ok", tools: res.tools || [] } : { status: "error", error: (res && res.error) || "连接失败" };
+    render();
+  }
+
+  async function addMcpServer(server, test) {
+    const next = (state.mcpServers || []).filter(function (s) { return s.name !== server.name; }).concat([server]);
+    try {
+      const res = await api.mcpSave(next);
+      state.mcpServers = res.servers || next;
+      state.modal = null; state.modalError = "";
+      if (test !== false) { const saved = state.mcpServers.find(function (s) { return s.name === server.name; }); if (saved) await testMcp(saved); }
+      render();
+    } catch (error) { state.modalError = "保存失败：" + String(error && error.message ? error.message : error); render(); }
+  }
+
+  async function checkMcpStatus() {
+    for (const server of state.mcpServers || []) {
+      if (server.enabled === false) continue;
+      await testMcp(server);
     }
   }
 
@@ -779,6 +1020,89 @@
       render();
       return;
     }
+    if (action === "mcp-test") { const server = (state.mcpServers || []).find(function (s) { return s.id === el.dataset.id; }); if (server) await testMcp(server); return; }
+    if (action === "mcp-install-sbroenne") {
+      try {
+        const res = await api.mcpInstallSbroenne();
+        if (!res || !res.ok) { state.modalError = "安装失败：" + ((res && res.error) || ""); render(); return; }
+        await addMcpServer(res.server, true);
+      } catch (error) { state.modalError = "安装失败：" + String(error && error.message ? error.message : error); render(); }
+      return;
+    }
+    if (action === "mcp-add-cursortouch") {
+      await addMcpServer({ id: "mcp-cursortouch", name: "cursortouch", transport: "stdio", command: "uvx", args: ["windows-mcp", "serve"], env: {}, enabled: true }, true);
+      return;
+    }
+    if (action === "lib-open") { await loadLibraryItem(el.dataset.kind, el.dataset.id); return; }
+    if (action === "lib-new") { state.library = { kind: "artifact", id: "", title: "", content: "", revision: "", editing: true, conflict: false, error: "", notice: "" }; render(); return; }
+    if (action === "lib-new-skill") { state.library = { kind: "skill", id: "", title: "new-skill", content: "---\nname: new-skill\ndescription: 描述\n---\n\n# 新技能\n", revision: "", editing: true, conflict: false, error: "", notice: "" }; render(); return; }
+    if (action === "lib-refresh") { try { state.workspaceInfo = await api.workspaceInfo(); } catch (error) { /* ignore */ } render(); return; }
+    if (action === "lib-save") { await saveLibrary(false); return; }
+    if (action === "lib-force-save") { await saveLibrary(true); return; }
+    if (action === "lib-reload") { if (state.library.id) await loadLibraryItem(state.library.kind, state.library.id); return; }
+    if (action === "lib-delete") { await deleteLibrary(); return; }
+    if (action === "ops-refresh") { await loadOps(); render(); return; }
+    if (action === "ops-schema-get") {
+      const s = state.ops.schema;
+      try {
+        const res = await api.alibabaSchemaGet({ catId: s.catId, language: s.language, publishType: s.publishType, version: s.version });
+        state.ops.schema.xml = (res && res.data) || "";
+        state.ops.notice = "已获取 Schema"; state.ops.error = "";
+      } catch (error) { state.ops.error = "获取 Schema 失败：" + String(error && error.message ? error.message : error); }
+      render(); return;
+    }
+    if (action === "ops-save-draft") {
+      const s = state.ops.schema;
+      try {
+        await api.draftsSave({ title: s.title || ("类目 " + s.catId), catId: s.catId, language: s.language, publishType: s.publishType, version: s.version, xml: s.xml, productId: s.productId });
+        state.ops.notice = "草稿已保存"; state.ops.error = ""; await loadOps();
+      } catch (error) { state.ops.error = "保存草稿失败：" + String(error && error.message ? error.message : error); }
+      render(); return;
+    }
+    if (action === "ops-create-draft") {
+      const s = state.ops.schema;
+      try {
+        const res = await api.alibabaSchemaAdd({ catId: s.catId, xml: s.xml, language: s.language, publishType: s.publishType, version: s.version, draft: true });
+        const pid = String((res && (res.product_id || (res.data && res.data.product_id))) || "");
+        state.ops.schema.productId = pid;
+        state.ops.notice = "平台草稿已创建：" + (pid || "已创建"); state.ops.error = "";
+        await api.draftsSave({ title: s.title || ("类目 " + s.catId), catId: s.catId, language: s.language, publishType: s.publishType, version: s.version, xml: s.xml, productId: pid, status: "draft" });
+        await loadOps();
+      } catch (error) { state.ops.error = "创建草稿失败：" + String(error && error.message ? error.message : error); }
+      render(); return;
+    }
+    if (action === "ops-publish") { openConfirm("publish-current", "确认发布", "这会将商品正式提交到阿里国际站审核，请确认 XML、类目与价格。", "PUBLISH"); return; }
+    if (action === "ops-update") { openConfirm("update-current", "确认更新", "这会更新已有商品，请输入 UPDATE 确认。", "UPDATE"); return; }
+    if (action === "ops-load-draft") {
+      const d = (state.ops.drafts || []).find(function (x) { return x.id === el.dataset.id; });
+      if (d) {
+        state.ops.schema = { title: d.title || "", catId: d.catId || "", language: d.language || "en_US", publishType: d.publishType || "default", version: d.version || "trade.1.1", xml: d.xml || "", productId: d.productId || "" };
+        state.ops.notice = "已载入草稿"; render();
+      }
+      return;
+    }
+    if (action === "ops-delete-draft") { await api.draftsDelete(el.dataset.id); await loadOps(); render(); return; }
+    if (action === "ops-enqueue") { await api.queueEnqueue({ draftId: el.dataset.id, action: "draft" }); await loadOps(); render(); return; }
+    if (action === "ops-publish-draft") { openConfirm("publish-draft", "确认发布草稿", "将草稿正式提交到阿里国际站，请输入 PUBLISH 确认。", "PUBLISH", el.dataset.id); return; }
+    if (action === "ops-queue-run") { openConfirm("queue-run", "确认执行队列", "队列中的 publish 动作会正式提交发布；draft 动作创建草稿。请输入 PUBLISH 确认。", "PUBLISH"); return; }
+    if (action === "ops-queue-clear") { await api.queueClear(); await loadOps(); render(); return; }
+    if (action === "ops-sync") {
+      try { const snap = await api.opsSync(); state.ops.notice = "同步完成：商品 " + (snap.products || []).length + "，订单 " + (snap.orders || []).length; state.ops.error = (snap.errors || []).join("；"); } catch (error) { state.ops.error = "同步失败：" + String(error && error.message ? error.message : error); }
+      await loadOps(); render(); return;
+    }
+    if (action === "ops-sync-status") {
+      try { const res = await api.opsSyncStatus(); if (res && res.ok === false) state.ops.error = res.error || "同步失败"; else state.ops.notice = "审核状态已同步"; } catch (error) { state.ops.error = "同步失败：" + String(error && error.message ? error.message : error); }
+      await loadOps(); render(); return;
+    }
+    if (action === "ops-daily") {
+      try { const res = await api.opsDailyReport(); state.ops.notice = "日报已生成：" + (res && res.path ? res.path : ""); } catch (error) { state.ops.error = "生成日报失败：" + String(error && error.message ? error.message : error); }
+      render(); return;
+    }
+    if (action === "confirm-run") { await runConfirm(); return; }
+    if (action === "update-check") { await checkUpdate(false); return; }
+    if (action === "update-download") { await downloadUpdate(); return; }
+    if (action === "update-install") { await installUpdate(); return; }
+    if (action === "update-dismiss") { state.update.info = null; state.update.error = ""; render(); return; }
     if (action === "minimize") { api.minimize(); return; }
     if (action === "maximize") { api.maximize(); return; }
     if (action === "close") { api.close(); return; }
@@ -797,6 +1121,10 @@
       state.alibabaDraft[t.dataset.field.slice(8)] = t.value;
       return;
     }
+    if (t.dataset && t.dataset.field === "library.title") { state.library.title = t.value; return; }
+    if (t.dataset && t.dataset.field === "library.content") { state.library.content = t.value; state.library.dirty = true; return; }
+    if (t.dataset && t.dataset.field && t.dataset.field.indexOf("ops.") === 0) { state.ops.schema[t.dataset.field.slice(4)] = t.value; return; }
+    if (t.dataset && t.dataset.field === "confirm.text") { if (state.confirm) state.confirm.text = t.value; return; }
     if (t.dataset && t.dataset.field === "apiKey") state.config.apiKey = t.value;
     if (t.dataset && t.dataset.field === "workspace") state.config.workspace = t.value;
   });
@@ -834,12 +1162,17 @@
     }
     if (!state.config.apiKey || !state.runtime.ready) { state.modal = "setup"; }
     render();
+    checkUpdate(true).then(function () { if (state.update.info) render(); }).catch(function () {});
+    setInterval(function () { checkUpdate(true).then(function () { if (state.update.info) render(); }).catch(function () {}); }, 6 * 60 * 60 * 1000);
   }
 
   // ------------------------------------------------------------- preview mock
   function createMockApi() {
-    const listeners = { event: [], done: [], log: [], rtlog: [], rtdone: [], auth: [] };
+    const listeners = { event: [], done: [], log: [], rtlog: [], rtdone: [], auth: [], uprogress: [] };
     const iso = nowIso();
+    const mockDrafts = [{ id: "d1", title: "咖啡杯草稿", catId: "55", xml: "<itemSchema/>", status: "local", productId: "", updatedAt: iso }];
+    const mockQueue = [{ id: "q1", draftId: "d1", action: "draft", status: "pending", attempts: 0, productId: "", error: "", createdAt: iso, updatedAt: iso }];
+    const mockDashboard = { syncedAt: iso, products: 3, orders: 0, drafts: 1, published: 0, queuePending: 1, queueFailed: 0, errors: [], auditCount: 0, recentAudit: [], recentDrafts: mockDrafts, recentProducts: [{ id: "1001", title: "Mock Product", status: "approved" }], recentOrders: [] };
     const demo = { sessions: [
       { id: "s-current", title: "新任务", dshSessionId: "", agent: "general", createdAt: iso, updatedAt: iso, messages: [] },
       { id: "s-1", title: "产品描述生成器技能介绍", agent: "general", createdAt: "2026-12-14T08:00:00Z", updatedAt: "2026-12-14T08:00:00Z", messages: [] },
@@ -851,17 +1184,17 @@
     ] };
     return {
       init: async () => ({
-        version: "0.3.0", platform: "win32",
+        version: "0.4.0", platform: "win32",
         config: { apiKey: "sk-preview", workspace: "C:\\Users\\Demo\\Documents\\OpenAccio", permission: "full", agent: "general", agentMode: "expert", totalTokens: 3500, model: "auto" },
         runtime: { ready: true, kind: "mock" },
-        workspaceInfo: { brandName: "Dongguan Jiaxi Office", workspace: "C:\\Users\\Demo\\Documents\\OpenAccio", automations: [{ id: "a1", name: "Icbu 经营数据采集", schedule: { kind: "daily", time: "09:00" }, enabled: true, nextRunAt: "2026-12-31T01:00:00.000Z", runCount: 3 }], artifacts: [], skills: [], stores: 2, tasks: 3 },
+        workspaceInfo: { brandName: "Dongguan Jiaxi Office", workspace: "C:\\Users\\Demo\\Documents\\OpenAccio", automations: [{ id: "a1", name: "Icbu 经营数据采集", schedule: { kind: "daily", time: "09:00" }, enabled: true, nextRunAt: "2026-12-31T01:00:00.000Z", runCount: 3 }], artifacts: [{ name: "note-1.md", title: "选品结论", preview: "# 选品结论\n\n咖啡杯机会评分 78" }], skills: [], stores: 2, tasks: 3 },
         sessions: demo,
         mcpServers: [{ id: "mcp-filesystem", name: "filesystem", transport: "stdio", command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", "C:\\workspace"], env: {}, cwd: "", url: "", headers: {}, enabled: true }],
         alibaba: { configured: true, authorized: true, appKey: "demo…key", redirectUri: "http://127.0.0.1:4317/oauth/alibaba/callback", apiBase: "https://open-api.alibaba.com/rest", syncBase: "https://open-api.alibaba.com/sync", authBase: "https://open-api.alibaba.com/oauth/authorize", account: "demo-store", sellerId: "123456", expiresAt: Date.now() + 86400000, hasRefreshToken: true, callbackMode: "local" },
       }),
       setConfig: async (patch) => ({ config: { apiKey: "sk-preview", workspace: "C:\\Users\\Demo\\Documents\\OpenAccio", permission: "full", agent: "general", agentMode: "expert", totalTokens: 3500, ...patch }, workspaceInfo: null }),
       saveSessions: async () => ({ ok: true }),
-      workspaceInfo: async () => ({ brandName: "Dongguan Jiaxi Office", automations: [], artifacts: [], skills: [], stores: 2, tasks: 3 }),
+      workspaceInfo: async () => ({ brandName: "Dongguan Jiaxi Office", workspace: "C:\\Users\\Demo\\Documents\\OpenAccio", automations: [], artifacts: [{ name: "note-1.md", title: "选品结论", preview: "# 选品结论" }], skills: [{ id: "merchant-daily-brief", name: "merchant-daily-brief", description: "店铺每日简报" }], stores: 2, tasks: 3 }),
       chooseWorkspace: async () => ({ canceled: true }),
       installRuntime: async () => ({ started: true }),
       runtimeStatus: async () => ({ ready: true, kind: "mock" }),
@@ -874,6 +1207,34 @@
       alibabaRefresh: async () => ({ configured: true, authorized: true, appKey: "demo…key", redirectUri: "http://127.0.0.1:4317/oauth/alibaba/callback", apiBase: "https://open-api.alibaba.com/rest", syncBase: "https://open-api.alibaba.com/sync", authBase: "https://open-api.alibaba.com/oauth/authorize", account: "demo-store", sellerId: "123456", hasRefreshToken: true, callbackMode: "local" }),
       alibabaDisconnect: async () => ({ configured: true, authorized: false, appKey: "demo…key", redirectUri: "http://127.0.0.1:4317/oauth/alibaba/callback", apiBase: "https://open-api.alibaba.com/rest", syncBase: "https://open-api.alibaba.com/sync", authBase: "https://open-api.alibaba.com/oauth/authorize", callbackMode: "local" }),
       alibabaTest: async () => ({ ok: true, sample: "{\"result\":{\"total_item\":3}}" }),
+      libraryRead: async (kind, id) => ({ ok: true, item: { kind: kind, id: id, title: "选品结论", content: "# 选品结论\n\n咖啡杯机会评分 78。", revision: "rev-preview", mtimeMs: Date.now(), path: "C:\\Users\\Demo\\Documents\\OpenAccio\\.openaccio\\artifacts\\" + id } }),
+      librarySave: async (payload) => ({ conflict: false, item: { kind: payload.kind, id: payload.id || "artifact-preview.md", title: payload.title || "未命名", content: payload.content || "", revision: "rev-preview-2", mtimeMs: Date.now(), path: "C:\\Users\\Demo\\Documents\\OpenAccio\\.openaccio\\artifacts\\" + (payload.id || "artifact-preview.md") } }),
+      libraryDelete: async () => ({ deleted: true }),
+      updateCheck: async () => ({ available: false, currentVersion: "0.4.0", latestVersion: "0.4.0", releaseUrl: "", notes: "", asset: null }),
+      updateDownload: async () => ({ ok: true }),
+      updateInstall: async () => ({ ok: false, error: "预览模式不可安装" }),
+      updateStatus: async () => ({ currentVersion: "0.4.0", downloaded: false }),
+      mcpTest: async () => ({ ok: true, tools: ["ui_screenshot", "ui_click"] }),
+      mcpInstallSbroenne: async () => ({ ok: true, server: { id: "mcp-sbroenne-windows", name: "sbroenne-windows", transport: "stdio", command: "C:\\Tools\\windows-mcp\\Sbroenne.WindowsMcp.exe", args: [], env: {}, enabled: true } }),
+      alibabaSchemaGet: async () => ({ ok: true, data: "<itemSchema><field name=\"title\"/></itemSchema>" }),
+      alibabaSchemaAdd: async () => ({ product_id: "P-DRAFT-MOCK", biz_success: true }),
+      alibabaSchemaUpdate: async () => ({ product_id: "P-MOCK", biz_success: true }),
+      alibabaProductList: async () => ({ result: { total_item: 3, products: [{ id: "1001", subject: "Mock Product", status: "approved", category_id: "55" }] } }),
+      alibabaProductGet: async () => ({ product_info: { basic_info: { product_id: "1001", title: "Mock Product", status: "approved", audit_status: "passed" } } }),
+      alibabaOrderList: async () => ({ value: { total_count: 0, order_list: [] } }),
+      opsDashboard: async () => mockDashboard,
+      opsSync: async () => ({ syncedAt: new Date().toISOString(), products: [{ id: "1001", title: "Mock Product", status: "approved" }], orders: [], errors: [] }),
+      opsSyncStatus: async () => ({ ok: true, drafts: mockDrafts }),
+      opsDailyReport: async () => ({ date: "2026-12-31", path: "C:\\Users\\Demo\\Documents\\OpenAccio\\.openaccio\\artifacts\\daily-2026-12-31.md", content: "# 店铺日报" }),
+      opsAudit: async () => [],
+      draftsList: async () => mockDrafts,
+      draftsSave: async (draft) => { const existing = mockDrafts.find((d) => d.id === draft.id); if (existing) Object.assign(existing, draft, { updatedAt: new Date().toISOString() }); else mockDrafts.unshift(Object.assign({ id: "d-" + Date.now(), status: "local", updatedAt: new Date().toISOString() }, draft)); return existing || mockDrafts[0]; },
+      draftsDelete: async (id) => { const i = mockDrafts.findIndex((d) => d.id === id); if (i >= 0) mockDrafts.splice(i, 1); return { ok: true }; },
+      queueList: async () => mockQueue,
+      queueEnqueue: async (payload) => { const item = { id: "q-" + Date.now(), draftId: payload.draftId, action: payload.action || "draft", status: "pending", attempts: 0, productId: "", error: "", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }; mockQueue.push(item); return item; },
+      queueClear: async () => mockQueue.splice(0, mockQueue.length),
+      queueRun: async () => ({ ok: true, items: mockQueue }),
+      onUpdateProgress: (cb) => listeners.uprogress.push(cb),
       onAlibabaAuth: (cb) => listeners.auth.push(cb),
       minimize: () => {}, maximize: () => {}, close: () => {},
       onChatEvent: (cb) => listeners.event.push(cb),
