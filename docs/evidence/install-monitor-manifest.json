@@ -1,0 +1,17 @@
+{
+  "protocolVersion": 1,
+  "version": "0.44.2",
+  "appExecutable": "Accio.exe",
+  "files": [
+    {
+      "path": "Accio.exe",
+      "size": 239516208,
+      "sha256": "39685007371a9a02b3eae7b91c9152150d73078382a54b946e5bc84884565ecf"
+    },
+    {
+      "path": "resources/app.asar",
+      "size": 209718719,
+      "sha256": "e9187b6332852c7190dafd4dfc0beb27cb0951c5feab6917deaf432fa7e605ca"
+    }
+  ]
+}

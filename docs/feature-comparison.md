@@ -1,0 +1,58 @@
+# 功能对照表：accio work v0.44.2 vs OpenAccio 0.1.0
+
+状态：✅ 已实现（可跑通） · 🟡 部分实现（有替代/简化） · ⬜ 未实现。
+
+| # | 模块 / 能力 | accio work（v0.44.2） | OpenAccio | 状态 | 差异说明 |
+|---|---|---|---|---|---|
+| 1 | 运行时/桌面 | Electron（Win x64 / macOS arm64+x64） | Node ≥20.11 + DSH（headless CLI / Web GUI） | ✅ | 不做 Electron；Linux 可直接运行 |
+| 2 | 账号/登录 | 阿里 OAuth、多账号切换、配额/计费 | 环境变量 `DEEPSEEK_API_KEY`（DSH provider） | 🟡 | 无账号体系、配额与计费 |
+| 3 | 模型切换 | 每 Agent 可选 Gemini/GPT-4o/Claude/Qwen 等（云端目录） | DSH 已配置的模型路由（DeepSeek / 兼容 provider） | 🟡 | 无云端模型目录与每 Agent 模型 UI |
+| 4 | 对话/会话 | 桌面聊天、搜索、跨设备观察、消息云同步 | DSH 会话（JSONL）+ headless/Web | 🟡 | 无跨设备/云同步 |
+| 5 | Agent 定制 | 角色/指令/能力集/头像/技能/插件绑定 | DSH Agent preset/指令 + 本仓库工具与提示词段 | 🟡 | 无可视化 Agent 编辑器 |
+| 6 | Agent 文件 | `agent-core/{SOUL,AGENTS,IDENTITY,MEMORY,USER,HEARTBEAT}.md` | DSH 指令/技能 + `MEMORY.md`（插件数据目录） | 🟡 | 未生成完整 agent-core 目录 |
+| 7 | Agent 团队 | Team Lead + 成员（≤10）、组聊、派发、共享任务板 | DSH `subagent`/`agent-team` + `accio_task_*` 任务板 | 🟡 | 无组聊 UI；团队名册未建模；依赖 DSH 原生团队 |
+| 8 | 技能 Skills | 官方/本地/上传、市场目录、自动提取、更新/分享 | DSH skills + `accio_skill_list/read`（本地 `.openaccio/skills`） | 🟡 | 无市场、自动提取、分享 |
+| 9 | 插件 Plugins | 插件市场、安装/升级/卸载、插件内 MCP/CLI 工具 | DSH bundle/plugin（本仓库即 bundle） | 🟡 | 无插件市场/管理 UI（用 `dsh plugin`） |
+| 10 | MCP | 自定义 server、OAuth（Google/GitHub/飞书/1688）、MCP apps | 复用 DSH `mcp-client`/`mcp-resources` | ✅ | 需在 DSH profile 配 MCP 条目；无 OAuth 向导 |
+| 11 | 连接器 | Shopify/eBay/TikTok Shop/1688 等 OAuth 店铺授权 | `accio_store_add/list` 本地注册表 | 🟡 | 不调用平台 API、不自动登录 |
+| 12 | 定时任务 | cron/webhook/运行历史/推荐/采集与库存调度 | `accio_automation_create/list/run/toggle` + `openaccio tick [--execute]`（interval/daily/cron） | ✅ | 无 webhook/UI/历史报告；需本机定时器触发 |
+| 13 | IM 渠道 | 微信/钉钉/飞书/Telegram/Discord 等 | — | ⬜ | 未实现 |
+| 14 | 浏览器自动化 | CDP + Chrome 扩展 + Patchright + 采购工具条 | DSH `web_search` / `web_fetch` | 🟡 | 无 CDP 接管、登录态浏览器、扩展 |
+| 15 | 文件/工作区/产物 | 工作区、artifact、OSS、本地数据表 | DSH 文件工具 + `.openaccio/artifacts/*.md` | ✅ | 无 OSS/本地数据表 |
+| 16 | 记忆 | MEMORY.md、L1/L2/L3 表、全局记忆 DSL | `accio_memory_save/search`（MEMORY.md）+ DSH 会话历史 | 🟡 | 无 L1-L3/云记忆/召回排序 |
+| 17 | 选品/商品分析 | AI Product Growth、竞品/看板报告 | `accio_product_score`（确定性评分模型） | 🟡 | 评分基于输入指标；无实时市场数据源 |
+| 18 | 供应商对比/谈判 | 供应商搜索、比较、AI 谈判 | `accio_supplier_compare`（到岸价/交期/评分/MOQ 加权） | 🟡 | 无真实供应商搜索与谈判流程 |
+| 19 | 上架 Listing | 商品采集、Listing 生成、上架 | `accio_listing_draft`（标题/五点/详情/关键词） | 🟡 | 无图片/平台发布 API |
+| 20 | 图片/视频/设计 | 图像生成/编辑、视频生成、海报、建站 | — | ⬜ | 依赖外部模型，未接入 |
+| 21 | 报告/交付 | 看板、竞品报告、站内 artifact | `accio_report_save` + `.openaccio/artifacts` | ✅ | 无看板 UI |
+| 22 | 设备配对/手机 | pairings、mobile-bind、desktop-cloud | — | ⬜ | 未实现 |
+| 23 | 同步 | 会话/消息云同步、云端配置 | 本地文件；git 可同步 | 🟡 | 无云端同步 |
+| 24 | 自动更新 | electron-updater | git/npm | 🟡 | — |
+| 25 | 观察/诊断 | `/debug/*` 85 条、日志上传、运行时诊断 | `openaccio doctor`、`openaccio status` | 🟡 | 无远程诊断/遥测 |
+| 26 | 测试 | 未知（未见公开测试） | `npm test`（离线 14 步 demo + 单测） + `npm run test:e2e`（真实模型） | ✅ | 端到端已验证 |
+
+## 当前差异（重点）
+
+1. **云能力换成本地**：accio work 的模型、目录、同步、账号、配额都在阿里云网关；OpenAccio 用 DSH 的模型路由 + 本地文件 + API Key，没有云端账户/配额/同步。
+2. **桌面换成交互层**：OpenAccio 以 DSH headless（可脚本化）与 DSH Web GUI 为界面；没有 Electron 托盘、Chrome 扩展、设备配对。
+3. **电商数据源缺失**：选品/供应商/上架工具是确定性算法 + 输入驱动；没有 1688/Alibaba 搜索、店铺 OAuth、竞品抓取、图片视频生成。
+4. **自动化触发**：OpenAccio 用 `openaccio tick` 本地触发（可 cron 调度）；accio work 在桌面常驻时调度并支持 webhook/IM。
+5. **团队形态**：OpenAccio 复用 DSH 子智能体/团队 + 任务板，没有组聊与可视化成名册；Agent 文件目录未完整复刻。
+6. **协议兼容**：accio work 的本地网关 API（1076 条）未在 OpenAccio 复刻，OpenAccio 走 DSH 自己的插件/工具 API。
+
+## 未实现项（清单）
+
+- IM 渠道（微信/钉钉/飞书/Telegram/Discord）与通知机器人的扫码/绑定/收发。
+- 店铺 OAuth 与平台 API（Shopify/Amazon/eBay/TikTok Shop/1688 等）的真实数据读写。
+- 1688/Alibaba 商品与供应商搜索、AI 谈判、采购工具条。
+- 图像/视频生成、海报、建站、Office 预览等富媒体能力。
+- 插件/技能市场与自动技能提取、分享。
+- 设备配对、手机绑定、跨设备同步。
+- 配额/计费/激活码/钻石体系。
+- 浏览器 CDP 接管与登录态 Profile、Chrome 扩展。
+- 完整 Agent 文件体系（SOUL/IDENTITY/USER/HEARTBEAT）与 L1-L3 记忆。
+- Webhook/IM 触发的定时任务、运行历史看板、推荐优化。
+- 云端模型目录与每 Agent 模型切换 UI。
+- 自动更新与崩溃上报/遥测。
+
+> 对照依据：官网功能文案 + 静态逆向（见 [REA-accio-work.md](REA-accio-work.md)）。「未实现」指 OpenAccio 当前版本没有对应能力，不代表永久不计划。

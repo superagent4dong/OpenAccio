@@ -1,0 +1,7 @@
+# OpenAccio bundle patch：向 profile 插入自己的 loader 行。
+# profile 的 cordis.patch.yml 可用 id: openaccio 覆盖 dataDir 或停用。
+- insert:
+    - id: openaccio
+      name: 'openaccio'
+      config:
+        dataDir: ''

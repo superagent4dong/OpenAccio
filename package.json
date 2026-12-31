@@ -1,0 +1,53 @@
+{
+  "name": "openaccio",
+  "version": "0.1.0",
+  "description": "OpenAccio — an open-source, DeepSeek Harness-based AI business team for e-commerce sellers (Accio Work reimplementation).",
+  "type": "module",
+  "license": "MIT",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./store": "./lib/store.js",
+    "./tools": "./lib/tools.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "openaccio": "bin/openaccio.mjs"
+  },
+  "files": [
+    "lib",
+    "bin",
+    "scripts",
+    "examples",
+    "docs",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20.11"
+  },
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "scripts": {
+    "test": "node test/unit.mjs && node test/tools.mjs && node test/demo.mjs",
+    "test:e2e": "node test/e2e.mjs",
+    "demo": "node bin/openaccio.mjs demo",
+    "setup": "node scripts/setup-profile.mjs",
+    "doctor": "node bin/openaccio.mjs doctor"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "accio",
+    "openaccio",
+    "ecommerce",
+    "agents"
+  ]
+}

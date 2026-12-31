@@ -1,0 +1,3 @@
+win https://work-download.accio.com/package/v0.44.2/Accio-0.44.2-20261228-1651-win-installer.exe?dl_name=Accio-0.44.2-20261228-1651-win-installer_gba932a06c.exe
+macArm https://work-download.accio.com/package/v0.44.2/Accio-0.44.2-20261228-1648-arm64.pkg?dl_name=Accio-0.44.2-20261228-1648-arm64_gb295d5e7b.pkg
+macX64 https://work-download.accio.com/package/v0.44.2/Accio-0.44.2-20261228-1648-x64.pkg?dl_name=Accio-0.44.2-20261228-1648-x64_gbb97a75d7.pkg

@@ -1,0 +1,9 @@
+total 115348
+drwxr-xr-x  2 root root     4096 Dec 28 08:47 .
+drwxr-xr-x 14 root root     4096 Dec 28 08:47 ..
+-rw-r--r--  1 root root 61765416 Dec 28 08:47 PortableGit-2.44.0-64-bit.7z.exe
+-rw-r--r--  1 root root  5463333 Dec 28 08:47 lark-cli-1.0.0-windows-amd64.zip
+-rw-r--r--  1 root root 35683585 Dec 28 08:47 node-v22.23.2-win-x64.zip
+-rw-r--r--  1 root root 14982879 Dec 28 08:47 python-3.12.2-full-amd64.zip
+-rw-r--r--  1 root root       12 Dec 28 08:47 win-x64.version
+-rw-r--r--  1 root root   187646 Dec 28 08:47 zip.exe
