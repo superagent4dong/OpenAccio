@@ -1,7 +1,7 @@
 # 阿里国际站（ICBU）开放平台接入指南：授权、数据读取与商品发布
 
 > 目标：让 OpenAccio 获得店铺授权，读取后台商品/订单数据，并按平台 Schema 上传图片、发布产品。
-> 状态：**截至 v0.2.0，OpenAccio 尚未内置阿里国际站连接器**；本文是官方流程与接入设计，对应路线图 [v0.3.0](ROADMAP.md)。
+> 状态：**v0.3.0 已内置原生连接器**（桌面端「连接器 → 阿里国际站」）：OAuth、本地回调、加密 token、自动刷新、商品/订单/类目只读、图片上传、`schema.get` + `add.draft`、写操作确认与审计。已用本地 mock 网关验证；**真实店铺 AppKey 验证待完成**。
 
 ## 0. 结论先行
 
@@ -154,18 +154,19 @@ const tokens = await call("/auth/token/create", { code: "回调里的code" }, { 
 
 ## 6. 接入 OpenAccio 的设计
 
-### 方案 A：原生连接器（推荐，计划 v0.3.0）
+### 方案 A：原生连接器（v0.3.0 已实现）
 
 - 设置/连接器页新增“连接阿里国际站”：填写 AppKey / AppSecret，打开授权链接；
 - 本地 `127.0.0.1` 回调接收 `code`（控制台不接受 http 回调时，改用 HTTPS 中转页）；
 - token 用系统凭据加密存储（Electron `safeStorage`），自动刷新；
-- 新增 Agent 工具：
+- 已实现 Agent 工具：
   - `alibaba_product_list` / `alibaba_product_get` / `alibaba_product_status`
   - `alibaba_order_list` / `alibaba_order_get`
-  - `alibaba_category_get` / `alibaba_category_attributes`
+  - `alibaba_category_get` / `alibaba_schema_get`
   - `alibaba_upload_image`
-  - `alibaba_publish_product`（封装 schema.get → 填 XML → add.draft / add）
-- 发布、改价、改库存前必须二次确认，并记录审计日志。
+  - `alibaba_publish_product`（默认 `draft=true`；正式发布需 `confirm=true` 且 `confirmation_text=PUBLISH`）
+  - `alibaba_audit_log`
+- 写操作记录到工作区 `.openaccio/audit.jsonl`；AppSecret 与 token 用 Electron `safeStorage` 加密。
 
 ### 方案 B：先接开源 MCP 过渡
 

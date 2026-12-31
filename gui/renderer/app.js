@@ -15,6 +15,7 @@
     { id: "new", label: "新任务", icon: "plus" },
     { id: "agents", label: "专家", icon: "users", badge: "上新" },
     { id: "plugins", label: "插件", icon: "plug" },
+    { id: "connectors", label: "连接器", icon: "link" },
     { id: "automations", label: "自动任务", icon: "clock" },
     { id: "design", label: "设计", icon: "pen" },
     { id: "phone", label: "手机遥控电脑", icon: "phone" },
@@ -98,6 +99,7 @@
     sparkle: '<path d="M12 3l1.7 5.2L19 10l-5.3 1.8L12 17l-1.7-5.2L5 10l5.3-1.8z"/>',
     stop: '<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/>',
     check: '<path d="M20 6L9 17l-5-5"/>',
+    link: '<path d="M10 13a5 5 0 0 0 7.07 0l2-2a5 5 0 0 0-7.07-7.07l-1.5 1.5"/><path d="M14 11a5 5 0 0 0-7.07 0l-2 2a5 5 0 0 0 7.07 7.07l1.5-1.5"/>',
   };
 
   function icon(name, size) {
@@ -123,13 +125,19 @@
     view: "chat",
     activeTab: "daily",
     draft: "",
-    busy: false,
+    runningSessions: new Set(),
     modal: null,
     modalError: "",
     runtimeInstalling: false,
     runtimeLog: "",
-    thinking: "",
+    thinkingSessions: new Map(),
     showAllSessions: false,
+    mcpServers: [],
+    alibaba: {},
+    mcpDraft: null,
+    alibabaDraft: { appKey: "", appSecret: "", redirectUri: "", apiBase: "", syncBase: "", authBase: "", code: "" },
+    alibabaAuthInfo: null,
+    alibabaNotice: "",
   };
 
   function uid(prefix) { return prefix + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7); }
@@ -155,6 +163,8 @@
   }
   function agentById(id) { return AGENTS.find((a) => a.id === id) || AGENTS[0]; }
   function currentSession() { return state.sessions.find((s) => s.id === state.currentSessionId) || null; }
+  function isCurrentBusy() { return Boolean(state.currentSessionId && state.runningSessions.has(state.currentSessionId)); }
+  function isSessionRunning(id) { return state.runningSessions.has(id); }
   function scheduleText(s) {
     if (!s) return "未设置";
     if (s.kind === "interval") return "每 " + s.minutes + " 分钟";
@@ -209,7 +219,7 @@
         '<div class="side-section"><span>自动任务</span><button data-action="nav" data-view="automations" title="查看全部">+</button></div>' +
         (automations.length ? automations.map((a) => '<button class="auto-row" data-action="nav" data-view="automations">' + (a.enabled ? '<span class="auto-dot"></span>' : '<span class="auto-dot" style="background:#c9d6cf"></span>') + '<span class="auto-name">' + esc(a.name) + '</span></button>').join("") : '<div class="auto-row" style="color:#9aa8a1">暂无自动任务</div>') +
         '<div class="group-title"><span class="avatar-dot"></span> Accio 助手</div>' +
-        (list.length ? list.map((s) => '<button class="session-row' + (s.id === state.currentSessionId ? " active" : "") + '" data-action="session" data-id="' + s.id + '"><span class="session-title">' + esc(s.title || "新任务") + '</span><span class="session-time">' + relTime(s.updatedAt) + '</span></button>').join("") : '<div class="session-row" style="color:#9aa8a1">还没有会话</div>') +
+        (list.length ? list.map((s) => '<button class="session-row' + (s.id === state.currentSessionId ? " active" : "") + '" data-action="session" data-id="' + s.id + '"><span class="session-title">' + esc(s.title || "新任务") + '</span>' + (isSessionRunning(s.id) ? '<span class="session-running" title="运行中">●</span>' : "") + '<span class="session-time">' + relTime(s.updatedAt) + '</span></button>').join("") : '<div class="session-row" style="color:#9aa8a1">还没有会话</div>') +
         (sessions.length > 5 ? '<button class="expand-link" data-action="toggle-sessions">' + (state.showAllSessions ? "收起" : "展开") + '</button>' : "") +
       '</div>' +
       '<div class="user-card"><div class="user-avatar">O</div><div class="user-meta"><div class="user-name">本地用户</div><div class="user-sub">本地工作区 · 所有者</div></div><div class="user-icons"><span title="通知">' + icon("message", 15) + '</span><span title="设置">' + icon("settings", 15) + '</span></div></div>' +
@@ -234,7 +244,8 @@
 
   function composerHtml() {
     const agent = agentById(state.config.agent);
-    const canSend = state.draft.trim() !== "" && !state.busy;
+    const busy = isCurrentBusy();
+    const canSend = state.draft.trim() !== "" && !busy;
     return '<div class="composer"><textarea placeholder="给 ' + esc(agent.name) + ' 派活，它能胜任大部分日常任务。输入 “/” 唤起快捷选项 · 输入 “@” 引用文件">' + esc(state.draft) + '</textarea>' +
       '<div class="composer-bar">' +
         '<button class="icon-btn" data-action="new-task" title="新任务">' + icon("plus", 17) + '</button>' +
@@ -243,7 +254,7 @@
         '<div class="spacer"></div>' +
         '<button class="chip" data-action="open-settings" title="模型由 DSH 配置决定">自动 ' + icon("chevron", 11) + '</button>' +
         '<button class="icon-btn" data-action="noop" title="语音输入（暂未接入）">' + icon("mic", 16) + '</button>' +
-        (state.busy
+        (busy
           ? '<button class="send-btn stop" data-action="cancel" title="停止">' + icon("stop", 15) + '</button>'
           : '<button class="send-btn" data-action="send" title="发送 (Enter)"' + (canSend ? "" : " disabled") + '>' + icon("send", 16) + '</button>') +
       '</div></div>';
@@ -276,10 +287,10 @@
       return '<div class="stage">' + heroHtml() + composerHtml() + folderRowsHtml() + suggestionsHtml() + '</div>';
     }
     const last = messages[messages.length - 1];
-    const showTyping = state.busy && !(last && last.role === "assistant" && last.content);
+    const showTyping = isCurrentBusy() && !(last && last.role === "assistant" && last.content);
     return '<div class="stage"><div class="messages">' +
       messages.map((m) => m.role === "user" ? '<div class="msg user"><div class="bubble">' + esc(m.content).replace(/\n/g, "<br>") + '</div></div>' : assistantHtml(m, session)).join("") +
-      (showTyping ? '<div class="typing"><i></i><i></i><i></i> ' + esc(state.thinking || "正在处理…") + '</div>' : "") +
+      (showTyping ? '<div class="typing"><i></i><i></i><i></i> ' + esc(state.thinkingSessions.get(state.currentSessionId) || "正在处理…") + '</div>' : "") +
       '</div><div class="chat-composer">' + composerHtml() + folderRowsHtml() + '</div></div>';
   }
 
@@ -296,12 +307,26 @@
         ["PowerShell", "Windows 下由 DSH 提供的 shell 工具", "内置"],
         ["网页搜索与抓取", "web_search / web_fetch", "内置"],
         ["技能 Skills", "SKILL.md 技能包与本地技能目录", "已启用"],
-        ["MCP 连接器", "在 DSH profile 中配置 MCP server", "可配置"],
+        ["MCP 连接器", "在「连接器」页配置，写入 DSH profile", "可配置"],
         ["子智能体与团队", "subagent / agent-team 任务协作", "内置"],
         ["定时任务", "本地 automations + tick 触发", "已启用"],
-        ["电商工具包", "20 个 accio_* 工具（选品/供应商/上架/任务）", "已启用"],
+        ["电商工具包", "31 个 accio_* / alibaba_* 工具（选品、上架、阿里国际站）", "已启用"],
       ];
       return '<div class="stage page">' + pageHead("插件", "这些能力由 OpenAccio bundle 与 DeepSeek Harness 组合提供。") + '<div class="card-grid">' + caps.map((c) => '<div class="card"><h3>' + esc(c[0]) + '</h3><p>' + esc(c[1]) + '</p><div class="meta"><span class="pill">' + esc(c[2]) + '</span></div></div>').join("") + '</div></div>';
+    }
+    if (state.view === "connectors") {
+      const mcp = state.mcpServers || [];
+      const ali = state.alibaba || {};
+      const status = ali.authorized ? "已授权" : ali.configured ? "未授权" : "未配置";
+      return '<div class="stage page">' + pageHead("连接器", "连接阿里国际站与 MCP 服务；配置保存后下一轮对话生效。") +
+        '<div class="card" style="margin-bottom:14px"><div class="row"><div class="grow"><h3>阿里国际站（ICBU）</h3><p>OAuth 授权后可读取商品/订单/类目、上传图片、按 schema 创建商品草稿；正式发布需二次确认并记审计。</p></div><span class="pill' + (ali.authorized ? "" : " warn") + '">' + status + '</span></div><div class="meta"><button class="btn small primary" data-action="alibaba-open">配置 / 授权</button>' + (ali.configured ? '<button class="btn small" data-action="alibaba-test">测试连接</button>' : "") + '</div></div>' +
+        '<div class="card"><div class="row"><div class="grow"><h3>MCP 连接器</h3><p>本地 stdio 或远端 streamable-http；写入 DSH profile 的 cordis.patch.yml。</p></div><button class="btn small primary" data-action="mcp-new">添加 MCP</button></div>' +
+        (mcp.length === 0 ? '<div class="empty" style="padding:24px 8px"><div class="big">还没有 MCP 连接器</div><p>点击「添加 MCP」配置第一个服务。</p></div>' :
+          mcp.map(function (m) {
+            const target = m.transport === "stdio" ? (m.command + " " + (m.args || []).join(" ")) : (m.url || "");
+            return '<div class="list-row"><div class="grow"><div class="title">' + esc(m.name) + ' <span class="pill' + (m.enabled === false ? " off" : "") + '">' + (m.enabled === false ? "已停用" : "已启用") + '</span></div><div class="sub">' + esc(target) + '</div></div><button class="btn small" data-action="mcp-edit" data-id="' + esc(m.id) + '">编辑</button><button class="switch' + (m.enabled !== false ? " on" : "") + '" data-action="mcp-toggle" data-id="' + esc(m.id) + '" title="启用/停用"></button><button class="btn small" data-action="mcp-delete" data-id="' + esc(m.id) + '">删除</button></div>';
+          }).join("")) +
+        '</div></div>';
     }
     if (state.view === "automations") {
       const list = state.workspaceInfo.automations || [];
@@ -360,11 +385,85 @@
       '</div></div>';
   }
 
+  function linesToArray(text) {
+    return String(text || "").split(/\r?\n/).map(function (s) { return s.trim(); }).filter(function (s) { return s !== ""; });
+  }
+  function linesToMap(text) {
+    const out = {};
+    for (const line of linesToArray(text)) {
+      const i = line.indexOf("=");
+      if (i > 0) out[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+    }
+    return out;
+  }
+  function headersToMap(text) {
+    const out = {};
+    for (const line of linesToArray(text)) {
+      const i = line.indexOf(":");
+      if (i > 0) out[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+    }
+    return out;
+  }
+  function newMcpDraft() {
+    return { id: "", name: "", transport: "stdio", command: "", argsText: "", envText: "", urlText: "", headersText: "", enabled: true };
+  }
+  function mcpDraftFrom(server) {
+    return {
+      id: server.id, name: server.name, transport: server.transport,
+      command: server.command || "", argsText: (server.args || []).join("\n"),
+      envText: Object.entries(server.env || {}).map(function (e) { return e[0] + "=" + e[1]; }).join("\n"),
+      urlText: server.url || "",
+      headersText: Object.entries(server.headers || {}).map(function (e) { return e[0] + ": " + e[1]; }).join("\n"),
+      enabled: server.enabled !== false,
+    };
+  }
+
+  function mcpModalHtml() {
+    const d = state.mcpDraft || newMcpDraft();
+    return '<div class="overlay"><div class="modal"><h2>' + (d.id ? "编辑 MCP 连接器" : "添加 MCP 连接器") + '</h2>' +
+      '<div class="sub">stdio 本地程序或 streamable-http 远端服务。保存后写入 DSH profile，下一轮对话生效。</div>' +
+      (state.modalError ? '<div class="alert">' + esc(state.modalError) + '</div>' : "") +
+      '<div class="field"><label>名称（serverName）</label><input data-field="mcp.name" value="' + esc(d.name) + '" placeholder="filesystem / github" /></div>' +
+      '<div class="field"><label>传输方式</label><select data-field="mcp.transport"><option value="stdio"' + (d.transport === "stdio" ? " selected" : "") + '>stdio（本地命令）</option><option value="streamable-http"' + (d.transport === "streamable-http" ? " selected" : "") + '>streamable-http（远端 URL）</option></select></div>' +
+      (d.transport === "stdio"
+        ? '<div class="field"><label>命令</label><input data-field="mcp.command" value="' + esc(d.command) + '" placeholder="npx / python / node" /></div>' +
+          '<div class="field"><label>参数（每行一个）</label><textarea data-field="mcp.args" rows="3" placeholder="-y&#10;@modelcontextprotocol/server-filesystem&#10;C:\\workspace">' + esc(d.argsText) + '</textarea></div>' +
+          '<div class="field"><label>环境变量（每行 KEY=VALUE）</label><textarea data-field="mcp.env" rows="3">' + esc(d.envText) + '</textarea></div>'
+        : '<div class="field"><label>URL</label><input data-field="mcp.url" value="' + esc(d.urlText) + '" placeholder="https://example.com/mcp" /></div>' +
+          '<div class="field"><label>Headers（每行 Key: Value）</label><textarea data-field="mcp.headers" rows="3">' + esc(d.headersText) + '</textarea></div>') +
+      '<div class="field"><label>状态</label><select data-field="mcp.enabled"><option value="true"' + (d.enabled !== false ? " selected" : "") + '>启用</option><option value="false"' + (d.enabled === false ? " selected" : "") + '>停用</option></select></div>' +
+      '<div class="modal-actions"><button class="btn" data-action="close-modal">取消</button><button class="btn primary" data-action="mcp-save">保存并生效</button></div></div></div>';
+  }
+
+  function alibabaModalHtml() {
+    const d = state.alibabaDraft || {};
+    const st = state.alibaba || {};
+    const authInfo = state.alibabaAuthInfo;
+    return '<div class="overlay"><div class="modal"><h2>阿里国际站连接器</h2>' +
+      '<div class="sub">先在开放平台申请应用并拿到 AppKey/AppSecret；填写后打开授权页，用店铺主账号完成 OAuth。密钥保存后加密，不回显。</div>' +
+      (state.modalError ? '<div class="alert">' + esc(state.modalError) + '</div>' : "") +
+      (state.alibabaNotice ? '<div class="alert ok">' + esc(state.alibabaNotice) + '</div>' : "") +
+      '<div class="field"><label>AppKey</label><input data-field="alibaba.appKey" value="' + esc(d.appKey) + '" placeholder="' + esc(st.appKey || "AppKey") + '" /></div>' +
+      '<div class="field"><label>AppSecret（留空则不修改）</label><input type="password" data-field="alibaba.appSecret" value="' + esc(d.appSecret) + '" placeholder="' + (st.configured ? "已保存" : "AppSecret") + '" /></div>' +
+      '<div class="field"><label>回调地址 redirect_uri</label><input data-field="alibaba.redirectUri" value="' + esc(d.redirectUri) + '" placeholder="http://127.0.0.1:4317/oauth/alibaba/callback" /></div>' +
+      '<div class="field"><label>网关 / 授权页（可留默认）</label>' +
+        '<input data-field="alibaba.apiBase" value="' + esc(d.apiBase) + '" placeholder="https://open-api.alibaba.com/rest" />' +
+        '<input data-field="alibaba.syncBase" value="' + esc(d.syncBase) + '" placeholder="https://open-api.alibaba.com/sync" style="margin-top:6px" />' +
+        '<input data-field="alibaba.authBase" value="' + esc(d.authBase) + '" placeholder="https://open-api.alibaba.com/oauth/authorize" style="margin-top:6px" />' +
+      '</div>' +
+      '<div class="field"><label>授权状态</label><div class="status-line"><span class="status-dot ' + (st.authorized ? "ok" : "bad") + '"></span>' + (st.authorized ? "已授权" + (st.account ? "：" + esc(st.account) : "") : (st.configured ? "未授权" : "未配置应用")) + '</div>' +
+        (st.redirectUri ? '<div class="hint">回调：' + esc(st.redirectUri) + '（' + (st.callbackMode === "local" ? "本地监听" : "需手动粘贴 code") + '）</div>' : "") + '</div>' +
+      (st.configured ? '<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn small primary" data-action="alibaba-authorize">打开授权页</button><button class="btn small" data-action="alibaba-test">测试连接</button><button class="btn small" data-action="alibaba-refresh">刷新令牌</button><button class="btn small" data-action="alibaba-disconnect">断开</button></div>' : "") +
+      (authInfo ? '<div class="field" style="margin-top:12px"><label>授权链接（如未自动打开可复制）</label><input value="' + esc(authInfo.authUrl) + '" readonly /><div class="hint">' + (authInfo.mode === "local" ? "已监听本地回调，授权后自动完成。" : "授权后把跳转 URL 里的 code 粘贴到下面。") + '</div></div>' : "") +
+      (authInfo && authInfo.mode === "manual" ? '<div class="field"><label>授权 code</label><div class="row"><input class="grow" data-field="alibaba.code" value="' + esc(d.code || "") + '" placeholder="粘贴回调 URL 中的 code" /><button class="btn small primary" data-action="alibaba-complete">完成授权</button></div></div>' : "") +
+      '<div class="modal-actions"><button class="btn" data-action="close-modal">关闭</button><button class="btn primary" data-action="alibaba-save">保存配置</button></div></div></div>';
+  }
+
   function render() {
     const appRoot = document.getElementById("app");
     appRoot.innerHTML = sidebarHtml() + '<main class="main">' + topbarHtml() + '<div class="content" id="content">' + viewHtml() + '</div></main>';
     const modalRoot = document.getElementById("modal-root");
-    modalRoot.innerHTML = state.modal ? settingsModalHtml() : "";
+    modalRoot.innerHTML = state.modal === "mcp" ? mcpModalHtml() : state.modal === "alibaba" ? alibabaModalHtml() : state.modal ? settingsModalHtml() : "";
     const ta = document.querySelector(".composer textarea");
     if (ta) { ta.value = state.draft; autoGrow(ta); }
     if (state.runtimeInstalling || state.runtimeLog) {
@@ -394,7 +493,7 @@
 
   async function sendMessage() {
     const text = state.draft.trim();
-    if (text === "" || state.busy) return;
+    if (text === "" || isCurrentBusy()) return;
     if (!state.config.apiKey || state.config.apiKey.trim() === "") { state.modal = "setup"; state.modalError = "请先填写 DeepSeek API Key"; render(); return; }
     if (!state.runtime.ready) { state.modal = "setup"; state.modalError = "请先安装 AI 运行时"; render(); return; }
     const session = currentSession() || createSession();
@@ -403,8 +502,8 @@
     session.updatedAt = nowIso();
     if (!session.title || session.title === "新任务") session.title = text.length > 22 ? text.slice(0, 22) + "…" : text;
     state.draft = "";
-    state.busy = true;
-    state.thinking = "";
+    state.runningSessions.add(session.id);
+    state.thinkingSessions.set(session.id, "");
     state.view = "chat";
     render();
     try {
@@ -416,7 +515,8 @@
         permission: state.config.permission,
       });
     } catch (error) {
-      state.busy = false;
+      state.runningSessions.delete(session.id);
+      state.thinkingSessions.delete(session.id);
       const msg = String(error && error.message ? error.message : error);
       if (msg.includes("missing-api-key")) { state.modal = "setup"; state.modalError = "请先填写 DeepSeek API Key"; }
       else if (msg.includes("runtime-not-ready")) { state.modal = "setup"; state.modalError = "请先安装 AI 运行时"; }
@@ -440,7 +540,7 @@
     const session = state.sessions.find((s) => s.id === sessionId);
     if (!session || !event) return;
     if (event.type === "session" && event.sessionId) { session.dshSessionId = event.sessionId; return; }
-    if (event.type === "thinking") { state.thinking = event.text ? "思考中…" : ""; return; }
+    if (event.type === "thinking") { state.thinkingSessions.set(sessionId, event.text ? "思考中…" : ""); return; }
     if (event.type === "status") {
       if (event.phase === "step_end" && event.usage) {
         state.config.totalTokens += Number(event.usage.totalTokens || 0);
@@ -455,14 +555,14 @@
       const t = msg.tools.find((x) => x.status === "running") || msg.tools[msg.tools.length - 1];
       if (t) { t.status = event.status === "completed" ? "done" : "failed"; t.result = String(event.result || "").slice(0, 200); }
     }
-    else if (event.type === "final") { msg.content = event.text || msg.content; msg.status = "done"; state.thinking = ""; }
+    else if (event.type === "final") { msg.content = event.text || msg.content; msg.status = "done"; state.thinkingSessions.delete(sessionId); }
     session.updatedAt = nowIso();
     render();
   });
 
   api.onChatDone(async ({ sessionId, code, error, stderr }) => {
     const session = state.sessions.find((s) => s.id === sessionId);
-    state.busy = false; state.thinking = "";
+    state.runningSessions.delete(sessionId); state.thinkingSessions.delete(sessionId);
     if (session) {
       let msg = session.messages[session.messages.length - 1];
       if (!msg || msg.role !== "assistant") { msg = ensureAssistant(session); }
@@ -477,6 +577,14 @@
     render();
   });
 
+  if (api.onAlibabaAuth) {
+    api.onAlibabaAuth(function (payload) {
+      if (payload && payload.status) state.alibaba = payload.status;
+      if (payload && payload.ok) { state.alibabaAuthInfo = null; state.modalError = ""; state.alibabaNotice = "授权成功，已连接阿里国际站。"; }
+      else if (payload) { state.modalError = "授权失败：" + (payload.error || ""); }
+      render();
+    });
+  }
   api.onChatLog(({ line }) => { if (line) console.log("[dsh]", line); });
   api.onRuntimeLog((line) => {
     state.runtimeLog = (state.runtimeLog + String(line || "")).slice(-12000);
@@ -520,6 +628,54 @@
     render();
   }
 
+  async function saveMcpDraft() {
+    const d = state.mcpDraft;
+    if (!d || !/^[A-Za-z0-9_-]{1,32}$/.test(String(d.name || "").trim())) { state.modalError = "名称只能包含字母/数字/_/-，1-32 个字符"; return false; }
+    const name = String(d.name).trim();
+    if ((state.mcpServers || []).some(function (s) { return s.name === name && s.id !== d.id; })) { state.modalError = "已存在同名 MCP 连接器"; return false; }
+    const server = {
+      id: d.id || ("mcp-" + name + "-" + Date.now().toString(36)),
+      name: name,
+      transport: d.transport === "streamable-http" ? "streamable-http" : "stdio",
+      enabled: d.enabled !== false,
+      command: String(d.command || "").trim(),
+      args: linesToArray(d.argsText),
+      env: linesToMap(d.envText),
+      url: String(d.urlText || "").trim(),
+      headers: headersToMap(d.headersText),
+    };
+    if (server.transport === "stdio" && server.command === "") { state.modalError = "stdio 需要填写命令"; return false; }
+    if (server.transport === "streamable-http" && !/^https?:\/\//i.test(server.url)) { state.modalError = "streamable-http 需要 http(s) URL"; return false; }
+    const next = (state.mcpServers || []).filter(function (s) { return s.id !== server.id; }).concat([server]);
+    try {
+      const res = await api.mcpSave(next);
+      state.mcpServers = res.servers || next;
+      state.modal = null; state.modalError = ""; state.mcpDraft = null;
+      return true;
+    } catch (error) {
+      state.modalError = "保存失败：" + String(error && error.message ? error.message : error);
+      return false;
+    }
+  }
+
+  async function saveAlibabaDraft() {
+    const d = state.alibabaDraft || {};
+    const patch = {};
+    for (const key of ["appKey", "appSecret", "redirectUri", "apiBase", "syncBase", "authBase"]) {
+      if (typeof d[key] === "string" && d[key].trim() !== "") patch[key] = d[key].trim();
+    }
+    try {
+      state.alibaba = await api.saveAlibabaConfig(patch);
+      state.alibabaDraft.appSecret = "";
+      state.alibabaNotice = "配置已保存";
+      state.modalError = "";
+      return true;
+    } catch (error) {
+      state.modalError = "保存失败：" + String(error && error.message ? error.message : error);
+      return false;
+    }
+  }
+
   document.addEventListener("click", async function (event) {
     const el = event.target.closest("[data-action]");
     if (!el) return;
@@ -542,7 +698,7 @@
     if (action === "suggestion") { state.draft = el.dataset.text || ""; state.view = "chat"; render(); focusComposer(); return; }
     if (action === "quick") { state.draft = el.dataset.text || ""; state.view = "chat"; render(); focusComposer(); return; }
     if (action === "send") { await sendMessage(); return; }
-    if (action === "cancel") { try { await api.chatCancel(); } catch { /* ignore */ } state.busy = false; render(); return; }
+    if (action === "cancel") { const sid = state.currentSessionId; try { await api.chatCancel({ sessionId: sid }); } catch { /* ignore */ } state.runningSessions.delete(sid); state.thinkingSessions.delete(sid); render(); return; }
     if (action === "toggle-permission") { await saveConfig({ permission: state.config.permission === "full" ? "workspace" : "full" }); render(); return; }
     if (action === "open-settings") { state.modal = "settings"; state.modalError = ""; render(); return; }
     if (action === "close-modal") { state.modal = null; state.modalError = ""; render(); return; }
@@ -560,6 +716,69 @@
       try { state.workspaceInfo = await api.toggleAutomation(el.dataset.id, enabled); render(); } catch { /* ignore */ }
       return;
     }
+    if (action === "mcp-new") { state.mcpDraft = newMcpDraft(); state.modalError = ""; state.modal = "mcp"; render(); return; }
+    if (action === "mcp-edit") {
+      const server = (state.mcpServers || []).find(function (s) { return s.id === el.dataset.id; });
+      if (server) { state.mcpDraft = mcpDraftFrom(server); state.modalError = ""; state.modal = "mcp"; render(); }
+      return;
+    }
+    if (action === "mcp-delete") {
+      const next = (state.mcpServers || []).filter(function (s) { return s.id !== el.dataset.id; });
+      try { const res = await api.mcpSave(next); state.mcpServers = res.servers || next; } catch (error) { state.modalError = String(error && error.message ? error.message : error); }
+      render();
+      return;
+    }
+    if (action === "mcp-toggle") {
+      const list = (state.mcpServers || []).map(function (s) { return s.id === el.dataset.id ? Object.assign({}, s, { enabled: !(s.enabled !== false) }) : s; });
+      try { const res = await api.mcpSave(list); state.mcpServers = res.servers || list; } catch (error) { state.modalError = String(error && error.message ? error.message : error); }
+      render();
+      return;
+    }
+    if (action === "mcp-save") { await saveMcpDraft(); render(); return; }
+    if (action === "alibaba-open") {
+      const st = state.alibaba || {};
+      state.alibabaDraft = { appKey: "", appSecret: "", redirectUri: st.redirectUri || "", apiBase: st.apiBase || "", syncBase: st.syncBase || "", authBase: st.authBase || "", code: "" };
+      state.modalError = ""; state.alibabaNotice = ""; state.alibabaAuthInfo = null; state.modal = "alibaba"; render(); return;
+    }
+    if (action === "alibaba-save") { await saveAlibabaDraft(); render(); return; }
+    if (action === "alibaba-authorize") {
+      await saveAlibabaDraft();
+      if (!state.alibaba.configured) { state.modalError = "请先填写 AppKey 和 AppSecret 并保存"; render(); return; }
+      try {
+        const info = await api.alibabaAuthorize();
+        state.alibabaAuthInfo = info;
+        await api.openExternal(info.authUrl);
+      } catch (error) { state.modalError = String(error && error.message ? error.message : error); }
+      render();
+      return;
+    }
+    if (action === "alibaba-complete") {
+      try {
+        state.alibaba = await api.alibabaComplete({ code: (state.alibabaDraft && state.alibabaDraft.code) || "" });
+        state.alibabaAuthInfo = null; state.modalError = ""; state.alibabaNotice = "授权成功";
+      } catch (error) { state.modalError = "授权失败：" + String(error && error.message ? error.message : error); }
+      render();
+      return;
+    }
+    if (action === "alibaba-refresh") {
+      try { state.alibaba = await api.alibabaRefresh(); state.alibabaNotice = "令牌已刷新"; } catch (error) { state.modalError = "刷新失败：" + String(error && error.message ? error.message : error); }
+      render();
+      return;
+    }
+    if (action === "alibaba-disconnect") {
+      try { state.alibaba = await api.alibabaDisconnect(); state.alibabaNotice = "已断开"; } catch (error) { state.modalError = String(error && error.message ? error.message : error); }
+      render();
+      return;
+    }
+    if (action === "alibaba-test") {
+      try {
+        const res = await api.alibabaTest();
+        if (res.ok) { state.alibabaNotice = "连接成功：" + String(res.sample || "").slice(0, 160); state.modalError = ""; }
+        else { state.modalError = "连接失败：" + (res.error || ""); state.alibabaNotice = ""; }
+      } catch (error) { state.modalError = "连接失败：" + String(error && error.message ? error.message : error); }
+      render();
+      return;
+    }
     if (action === "minimize") { api.minimize(); return; }
     if (action === "maximize") { api.maximize(); return; }
     if (action === "close") { api.close(); return; }
@@ -568,12 +787,23 @@
   document.addEventListener("input", function (event) {
     const t = event.target;
     if (t.matches && t.matches(".composer textarea")) { state.draft = t.value; autoGrow(t); const btn = document.querySelector(".send-btn[data-action='send']"); if (btn) btn.disabled = state.draft.trim() === ""; return; }
+    if (t.dataset && t.dataset.field && t.dataset.field.indexOf("mcp.") === 0) {
+      if (!state.mcpDraft) state.mcpDraft = newMcpDraft();
+      const key = t.dataset.field.slice(4);
+      state.mcpDraft[key] = key === "enabled" ? t.value === "true" : t.value;
+      return;
+    }
+    if (t.dataset && t.dataset.field && t.dataset.field.indexOf("alibaba.") === 0) {
+      state.alibabaDraft[t.dataset.field.slice(8)] = t.value;
+      return;
+    }
     if (t.dataset && t.dataset.field === "apiKey") state.config.apiKey = t.value;
     if (t.dataset && t.dataset.field === "workspace") state.config.workspace = t.value;
   });
   document.addEventListener("change", function (event) {
     const t = event.target;
     if (t.dataset && t.dataset.field === "permission") state.config.permission = t.value;
+    if (t.dataset && t.dataset.field === "mcp.transport") { render(); }
   });
   document.addEventListener("keydown", function (event) {
     if (event.target.matches && event.target.matches(".composer textarea") && event.key === "Enter" && !event.shiftKey) {
@@ -591,6 +821,8 @@
       state.runtime = info.runtime || state.runtime;
       state.workspaceInfo = info.workspaceInfo || state.workspaceInfo;
       state.sessions = (info.sessions && Array.isArray(info.sessions.sessions)) ? info.sessions.sessions : [];
+      state.mcpServers = Array.isArray(info.mcpServers) ? info.mcpServers : [];
+      state.alibaba = info.alibaba || state.alibaba;
     } catch (error) {
       console.error("init failed", error);
     }
@@ -606,7 +838,7 @@
 
   // ------------------------------------------------------------- preview mock
   function createMockApi() {
-    const listeners = { event: [], done: [], log: [], rtlog: [], rtdone: [] };
+    const listeners = { event: [], done: [], log: [], rtlog: [], rtdone: [], auth: [] };
     const iso = nowIso();
     const demo = { sessions: [
       { id: "s-current", title: "新任务", dshSessionId: "", agent: "general", createdAt: iso, updatedAt: iso, messages: [] },
@@ -619,11 +851,13 @@
     ] };
     return {
       init: async () => ({
-        version: "0.2.0", platform: "win32",
+        version: "0.3.0", platform: "win32",
         config: { apiKey: "sk-preview", workspace: "C:\\Users\\Demo\\Documents\\OpenAccio", permission: "full", agent: "general", agentMode: "expert", totalTokens: 3500, model: "auto" },
         runtime: { ready: true, kind: "mock" },
         workspaceInfo: { brandName: "Dongguan Jiaxi Office", workspace: "C:\\Users\\Demo\\Documents\\OpenAccio", automations: [{ id: "a1", name: "Icbu 经营数据采集", schedule: { kind: "daily", time: "09:00" }, enabled: true, nextRunAt: "2026-12-31T01:00:00.000Z", runCount: 3 }], artifacts: [], skills: [], stores: 2, tasks: 3 },
         sessions: demo,
+        mcpServers: [{ id: "mcp-filesystem", name: "filesystem", transport: "stdio", command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", "C:\\workspace"], env: {}, cwd: "", url: "", headers: {}, enabled: true }],
+        alibaba: { configured: true, authorized: true, appKey: "demo…key", redirectUri: "http://127.0.0.1:4317/oauth/alibaba/callback", apiBase: "https://open-api.alibaba.com/rest", syncBase: "https://open-api.alibaba.com/sync", authBase: "https://open-api.alibaba.com/oauth/authorize", account: "demo-store", sellerId: "123456", expiresAt: Date.now() + 86400000, hasRefreshToken: true, callbackMode: "local" },
       }),
       setConfig: async (patch) => ({ config: { apiKey: "sk-preview", workspace: "C:\\Users\\Demo\\Documents\\OpenAccio", permission: "full", agent: "general", agentMode: "expert", totalTokens: 3500, ...patch }, workspaceInfo: null }),
       saveSessions: async () => ({ ok: true }),
@@ -633,6 +867,14 @@
       runtimeStatus: async () => ({ ready: true, kind: "mock" }),
       chatCancel: async () => ({ ok: true }),
       toggleAutomation: async () => ({ brandName: "Dongguan Jiaxi Office", automations: [], artifacts: [], skills: [], stores: 2, tasks: 3 }),
+      mcpSave: async (servers) => ({ servers: servers }),
+      saveAlibabaConfig: async (patch) => ({ configured: true, authorized: true, appKey: "demo…key", redirectUri: "http://127.0.0.1:4317/oauth/alibaba/callback", apiBase: "https://open-api.alibaba.com/rest", syncBase: "https://open-api.alibaba.com/sync", authBase: "https://open-api.alibaba.com/oauth/authorize", account: "demo-store", sellerId: "123456", hasRefreshToken: true, callbackMode: "local", ...patch }),
+      alibabaAuthorize: async () => ({ authUrl: "https://open-api.alibaba.com/oauth/authorize?response_type=code&client_id=demo&state=demo", mode: "manual", state: "demo" }),
+      alibabaComplete: async () => ({ configured: true, authorized: true, appKey: "demo…key", redirectUri: "http://127.0.0.1:4317/oauth/alibaba/callback", apiBase: "https://open-api.alibaba.com/rest", syncBase: "https://open-api.alibaba.com/sync", authBase: "https://open-api.alibaba.com/oauth/authorize", account: "demo-store", sellerId: "123456", hasRefreshToken: true, callbackMode: "local" }),
+      alibabaRefresh: async () => ({ configured: true, authorized: true, appKey: "demo…key", redirectUri: "http://127.0.0.1:4317/oauth/alibaba/callback", apiBase: "https://open-api.alibaba.com/rest", syncBase: "https://open-api.alibaba.com/sync", authBase: "https://open-api.alibaba.com/oauth/authorize", account: "demo-store", sellerId: "123456", hasRefreshToken: true, callbackMode: "local" }),
+      alibabaDisconnect: async () => ({ configured: true, authorized: false, appKey: "demo…key", redirectUri: "http://127.0.0.1:4317/oauth/alibaba/callback", apiBase: "https://open-api.alibaba.com/rest", syncBase: "https://open-api.alibaba.com/sync", authBase: "https://open-api.alibaba.com/oauth/authorize", callbackMode: "local" }),
+      alibabaTest: async () => ({ ok: true, sample: "{\"result\":{\"total_item\":3}}" }),
+      onAlibabaAuth: (cb) => listeners.auth.push(cb),
       minimize: () => {}, maximize: () => {}, close: () => {},
       onChatEvent: (cb) => listeners.event.push(cb),
       onChatDone: (cb) => listeners.done.push(cb),

@@ -26,7 +26,8 @@ OpenAccio 复刻了 accio work 的产品骨架——多 Agent 团队、技能、
 | [docs/feature-comparison.md](docs/feature-comparison.md) | 与 accio work 的功能对照、当前差异与未实现项 |
 | [docs/REA-accio-work.md](docs/REA-accio-work.md) | accio work v0.44.2 逆向分析 |
 | [docs/download-record.md](docs/download-record.md) | 下载来源、版本、哈希与运行环境 |
-| [docs/RELEASE-v0.2.0.md](docs/RELEASE-v0.2.0.md) | 桌面版发布说明 |
+| [docs/RELEASE-v0.3.0.md](docs/RELEASE-v0.3.0.md) | v0.3.0 发布说明（多会话并发 / MCP / 阿里国际站连接器） |
+| [docs/RELEASE-v0.2.0.md](docs/RELEASE-v0.2.0.md) | 桌面界面首个版本发布说明 |
 
 ## 复用什么 / 新增与替换什么
 
@@ -38,7 +39,7 @@ OpenAccio 复刻了 accio work 的产品骨架——多 Agent 团队、技能、
 
 ## 下载桌面版（Windows，推荐）
 
-1. 到 [Releases](../../releases) 下载 **`OpenAccio-0.2.0-windows-x64.zip`**（约 184MB）并解压。
+1. 到 [Releases](../../releases) 下载 **`OpenAccio-0.3.0-windows-x64.zip`**（约 184MB）并解压。
 2. 双击 **`OpenAccio.exe`**。
 3. 首次启动会出现设置页：填写 **DeepSeek API Key** → 确认工作目录 → 点击 **「一键安装运行时」**（需联网，下载 DSH 依赖约 800MB，通常 1-3 分钟）。
 4. 安装完成后即可在界面里派活；所有数据保存在工作目录的 `.openaccio/`。
@@ -48,10 +49,13 @@ OpenAccio 复刻了 accio work 的产品骨架——多 Agent 团队、技能、
 桌面版特性：
 
 - 左侧导航：新任务 / 专家 / 插件 / 自动任务 / 设计 / 手机遥控电脑 / 采购 / 资料库 / 消息渠道 / 更多
+- **多会话并发**：每个会话独立 DSH 进程，可同时运行；侧栏显示运行中标记
+- **连接器页**：阿里国际站（OAuth 授权 / 加密 token / 自动刷新 / 只读数据 / 图片上传 / 草稿发布）与 MCP 配置（stdio / streamable-http）
 - 专家与专家团切换；历史会话；推荐标签与卡片；工具调用状态卡片
 - 自动任务列表（读取工作区 `automations.json`，可开关）
 - 资料库（交付物与本地技能）
 - 设置：API Key、工作目录、权限模式、AI 运行时状态；安装日志内嵌在设置页
+- 写操作二次确认与审计：`alibaba_publish_product` 默认草稿，正式发布需 `confirm=true` + `confirmation_text=PUBLISH`，写操作记录到 `.openaccio/audit.jsonl`
 - 对话由 DSH headless 流式驱动（`--json`），支持会话续聊；角色提示词按专家注入
 
 环境要求：**Windows 10（1909+）/ Windows 11 x64**、联网（仅首次安装运行时）、一个 DeepSeek API Key。**不需要预装 Node.js、不需要 PowerShell、不需要管理员权限**。
@@ -141,11 +145,12 @@ schtasks /Create /SC MINUTE /MO 10 /TN "OpenAccio Tick" ^
 - **路径**：全部使用 `node:path`；`.env` 读取兼容 CRLF；计划任务用 `schtasks` 示例。
 - **已验证/未验证**：代码在 Linux 开发机上做回归（DSH 平台无关），Windows 专属分支（junction、`dsh.cmd`、PowerShell 提示）已实现但**尚未在 Windows 真机跑过**——首次在 Windows 上请先跑 `npm test` 与 `openaccio doctor`，有问题提 issue。
 
-## accio_* 工具（20 个）
+## 工具（31 个：accio_* + alibaba_*）
 
 | 分组 | 工具 |
 |---|---|
 | 档案 | `accio_profile_get` / `accio_profile_update` |
+| 阿里国际站 | `alibaba_status` / `alibaba_product_list` / `alibaba_product_get` / `alibaba_product_status` / `alibaba_order_list` / `alibaba_order_get` / `alibaba_category_get` / `alibaba_schema_get` / `alibaba_upload_image` / `alibaba_publish_product` / `alibaba_audit_log` |
 | 店铺 | `accio_store_list` / `accio_store_add` |
 | 选品与供应 | `accio_product_score` / `accio_supplier_compare` |
 | 上架 | `accio_listing_draft` |
@@ -170,6 +175,8 @@ OpenAccio/
 
 ## 验证记录
 
+- **v0.3.0 新增**：`npm test` 覆盖 `test/mcp.mjs` 与 `test/alibaba.mjs`（本地 mock 网关验证 OAuth/签名/商品/订单/类目/schema/上传/草稿发布/确认/审计）；MCP 端到端实测调用 `mcp__demo__ping` 成功；两个 DSH 会话并发 14 秒完成；无头 Chrome/CDP 验证连接器页、MCP 弹窗与多会话并发表情。
+
 - **桌面版**：界面用无头 Chrome 渲染 + CDP 驱动验证（导航 10 项、专家卡 5 个、发送消息、工具卡片、会话保存）；Windows 便携包用 7z 完整性校验，主进程语法检查通过。**Windows 真机待验**。
 - **桌面版打包**：Electron 45.8.3 + Node 22.23.2 + OpenAccio bundle，产物约 184MB。
 
@@ -181,7 +188,7 @@ OpenAccio/
 
 ## 已知限制（当前版本）
 
-- 连接器只做本地注册表，不调用 Shopify/Amazon 等平台 API；**阿里国际站连接器尚未内置**，接入方案见 [docs/alibaba-open-platform.md](docs/alibaba-open-platform.md)，计划 v0.3.0 实现。
+- 阿里国际站连接器已实现 OAuth/授权、只读数据、图片上传与草稿发布，但**尚未用真实店铺 AppKey 验证**（当前用本地 mock 网关测试）；需要先在开放平台申请应用与 API 权限。
 - 无 IM 渠道、无图片/视频生成、无浏览器 CDP 接管、无云同步与配额。
 - 选品/供应商评分是确定性算法（输入驱动），不接实时市场数据。
 - 无桌面托盘与设备配对；自动化依赖本机 `openaccio tick`（Windows 任务计划程序触发）。

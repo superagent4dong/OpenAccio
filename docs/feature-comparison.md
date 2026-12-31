@@ -10,14 +10,14 @@
 | 1 | 运行时/桌面 | Electron（Win x64 / macOS arm64+x64） | Node ≥20.11 + DSH（**仅 Windows 10/11 x64**；headless CLI / Web GUI） | ✅ | 不做 Electron；开源版只面向 Windows |
 | 2 | 账号/登录 | 阿里 OAuth、多账号切换、配额/计费 | 环境变量 `DEEPSEEK_API_KEY`（DSH provider） | 🟡 | 无账号体系、配额与计费 |
 | 3 | 模型切换 | 每 Agent 可选 Gemini/GPT-4o/Claude/Qwen 等（云端目录） | DSH 已配置的模型路由（DeepSeek / 兼容 provider） | 🟡 | 无云端模型目录与每 Agent 模型 UI |
-| 4 | 对话/会话 | 桌面聊天、搜索、跨设备观察、消息云同步 | DSH 会话（JSONL）+ headless/Web | 🟡 | 无跨设备/云同步 |
+| 4 | 对话/会话 | 桌面聊天、搜索、跨设备观察、消息云同步 | DSH 会话（JSONL）+ headless/Web；**多会话并发** | 🟡 | 无跨设备/云同步；不同会话可同时运行 |
 | 5 | Agent 定制 | 角色/指令/能力集/头像/技能/插件绑定 | DSH Agent preset/指令 + 本仓库工具与提示词段 | 🟡 | 无可视化 Agent 编辑器 |
 | 6 | Agent 文件 | `agent-core/{SOUL,AGENTS,IDENTITY,MEMORY,USER,HEARTBEAT}.md` | DSH 指令/技能 + `MEMORY.md`（插件数据目录） | 🟡 | 未生成完整 agent-core 目录 |
 | 7 | Agent 团队 | Team Lead + 成员（≤10）、组聊、派发、共享任务板 | DSH `subagent`/`agent-team` + `accio_task_*` 任务板 | 🟡 | 无组聊 UI；团队名册未建模；依赖 DSH 原生团队 |
 | 8 | 技能 Skills | 官方/本地/上传、市场目录、自动提取、更新/分享 | DSH skills + `accio_skill_list/read`（本地 `.openaccio/skills`） | 🟡 | 无市场、自动提取、分享 |
 | 9 | 插件 Plugins | 插件市场、安装/升级/卸载、插件内 MCP/CLI 工具 | DSH bundle/plugin（本仓库即 bundle） | 🟡 | 无插件市场/管理 UI（用 `dsh plugin`） |
-| 10 | MCP | 自定义 server、OAuth（Google/GitHub/飞书/1688）、MCP apps | 复用 DSH `mcp-client`/`mcp-resources` | ✅ | 需在 DSH profile 配 MCP 条目；无 OAuth 向导 |
-| 11 | 连接器 | Shopify/eBay/TikTok Shop/1688 等 OAuth 店铺授权 | `accio_store_add/list` 本地注册表 | 🟡 | 不调用平台 API、不自动登录；阿里国际站接入方案见 [alibaba-open-platform.md](alibaba-open-platform.md)，计划 v0.3.0 |
+| 10 | MCP | 自定义 server、OAuth（Google/GitHub/飞书/1688）、MCP apps | 连接器页配置 stdio / streamable-http，写入 DSH profile | ✅ | 已实测 MCP 工具调用；无 OAuth 向导 |
+| 11 | 连接器 | Shopify/eBay/TikTok Shop/1688 等 OAuth 店铺授权 | 阿里国际站 OAuth + 只读数据 + 图片上传 + 草稿发布；其他平台本地注册表 | 🟡 | 阿里连接器已实现但真实店铺/AppKey 未验证；其他平台仍不调用 API |
 | 12 | 定时任务 | cron/webhook/运行历史/推荐/采集与库存调度 | `accio_automation_create/list/run/toggle` + `openaccio tick [--execute]`（interval/daily/cron） | ✅ | 无 webhook/UI/历史报告；需本机定时器触发 |
 | 13 | IM 渠道 | 微信/钉钉/飞书/Telegram/Discord 等 | — | ⬜ | 未实现 |
 | 14 | 浏览器自动化 | CDP + Chrome 扩展 + Patchright + 采购工具条 | DSH `web_search` / `web_fetch` | 🟡 | 无 CDP 接管、登录态浏览器、扩展 |

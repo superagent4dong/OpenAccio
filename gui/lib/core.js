@@ -56,8 +56,82 @@ function saveSessions(userData, data) {
   writeJson(path.join(userData, "sessions.json"), { sessions: Array.isArray(data?.sessions) ? data.sessions : [] });
 }
 
+/** ---------------------------------------------------------------- MCP 配置 */
+function mcpFile(userData) { return path.join(userData, "mcp.json"); }
+
+function normalizeMcpServers(servers) {
+  const out = [];
+  const seen = new Set();
+  for (const raw of Array.isArray(servers) ? servers : []) {
+    if (!raw || typeof raw !== "object") continue;
+    const name = String(raw.name || "").trim();
+    if (!/^[A-Za-z0-9_-]{1,32}$/.test(name) || seen.has(name)) continue;
+    const transport = raw.transport === "streamable-http" ? "streamable-http" : "stdio";
+    const server = {
+      id: String(raw.id || `mcp-${name}`),
+      name,
+      transport,
+      enabled: raw.enabled !== false,
+      command: "", args: [], env: {}, cwd: "", url: "", headers: {},
+    };
+    if (transport === "stdio") {
+      server.command = String(raw.command || "").trim();
+      if (!server.command) continue;
+      server.args = Array.isArray(raw.args) ? raw.args.map((x) => String(x)) : [];
+      if (raw.env && typeof raw.env === "object") {
+        for (const [key, value] of Object.entries(raw.env)) {
+          if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) && String(value).trim() !== "") server.env[key] = String(value);
+        }
+      }
+      server.cwd = String(raw.cwd || "").trim();
+    } else {
+      const url = String(raw.url || "").trim();
+      if (!/^https?:\/\//i.test(url)) continue;
+      server.url = url;
+      if (raw.headers && typeof raw.headers === "object") {
+        for (const [key, value] of Object.entries(raw.headers)) {
+          if (String(key).trim() !== "" && String(value).trim() !== "") server.headers[String(key)] = String(value);
+        }
+      }
+    }
+    seen.add(name);
+    out.push(server);
+  }
+  return out;
+}
+
+function loadMcpServers(userData) {
+  const data = readJson(mcpFile(userData), { servers: [] });
+  return normalizeMcpServers(data.servers);
+}
+
+function saveMcpServers(userData, servers) {
+  const normalized = normalizeMcpServers(servers);
+  writeJson(mcpFile(userData), { servers: normalized });
+  return normalized;
+}
+
+/** 生成 DSH profile patch（JSON 是合法 YAML）。 */
+function buildProfilePatch(servers) {
+  const rows = [];
+  for (const server of normalizeMcpServers(servers)) {
+    if (!server.enabled) continue;
+    const config = { serverName: server.name, transport: server.transport, failOnStartupError: false };
+    if (server.transport === "stdio") {
+      config.command = server.command;
+      if (server.args.length > 0) config.args = server.args;
+      if (Object.keys(server.env).length > 0) config.env = server.env;
+      if (server.cwd !== "") config.cwd = server.cwd;
+    } else {
+      config.url = server.url;
+      if (Object.keys(server.headers).length > 0) config.headers = server.headers;
+    }
+    rows.push({ id: `mcp-${server.name}`, name: "@deepseek-ai/dsh-mcp-client", config });
+  }
+  return rows.length > 0 ? [{ insert: rows }] : [];
+}
 /** 把 OpenAccio 包复制进 DSH profile，返回 profile 目录。 */
-function ensureProfile({ bundleSrc, dshHome }) {
+function ensureProfile({ bundleSrc, dshHome, mcpServers = [] }) {
   const profileDir = path.join(dshHome, "profiles", "openaccio");
   const dest = path.join(profileDir, "node_modules", "openaccio");
   ensureDir(path.join(profileDir, "node_modules"));
@@ -72,7 +146,7 @@ function ensureProfile({ bundleSrc, dshHome }) {
   };
   writeJson(pkgPath, pkg);
   const patch = path.join(profileDir, "cordis.patch.yml");
-  if (!fs.existsSync(patch)) fs.writeFileSync(patch, "[]\n", "utf8");
+  fs.writeFileSync(patch, JSON.stringify(buildProfilePatch(mcpServers), null, 2) + "\n", "utf8");
   return profileDir;
 }
 
@@ -202,4 +276,5 @@ module.exports = {
   DSH_VERSION, ensureDir, readJson, writeJson, defaultConfig, loadConfig, saveConfig,
   loadSessions, saveSessions, ensureProfile, findNodeExe, systemDshVersion, runtimeInfo,
   workspaceInfo, toggleAutomation, libraryInfo, folderSize,
+  mcpFile, normalizeMcpServers, loadMcpServers, saveMcpServers, buildProfilePatch,
 };

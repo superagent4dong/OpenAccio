@@ -1,18 +1,23 @@
 /**
  * OpenAccio Desktop (Windows) — Electron 主进程。
- * 负责：窗口、配置、会话存储、DSH profile、内嵌 Node 运行时、一键安装 DSH、通过 headless JSON 流驱动对话。
+ * 负责：窗口、配置、会话、DSH profile、运行时安装、多会话并发、MCP 配置、阿里国际站 OAuth/Token、对话子进程。
  */
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, safeStorage } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
+const http = require("node:http");
+const crypto = require("node:crypto");
 const { spawn, spawnSync } = require("node:child_process");
 const core = require("./lib/core.js");
+const alibaba = require("./lib/alibaba.js");
 
 app.setName("OpenAccio");
 
 let mainWindow = null;
-let chatChild = null;
+const chatChildren = new Map();
 let runtimeChild = null;
+let alibabaCallbackServer = null;
+let pendingAlibabaState = "";
 
 function paths() {
   const userData = app.getPath("userData");
@@ -34,6 +39,18 @@ function send(channel, payload) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
 }
 
+function readMcp() { return core.loadMcpServers(paths().userData); }
+
+function prepareProfile() {
+  const p = paths();
+  try {
+    return core.ensureProfile({ bundleSrc: p.bundleSrc, dshHome: p.dshHome, mcpServers: readMcp() });
+  } catch (error) {
+    console.error("[openaccio] ensureProfile failed:", error);
+    return null;
+  }
+}
+
 function appInfo() {
   const p = paths();
   const config = core.loadConfig(p.userData, p.documents);
@@ -45,18 +62,10 @@ function appInfo() {
     runtime,
     workspaceInfo: core.workspaceInfo(config.workspace),
     sessions: core.loadSessions(p.userData),
+    mcpServers: readMcp(),
+    alibaba: alibabaStatus(),
     userData: p.userData,
   };
-}
-
-function prepareProfile() {
-  const p = paths();
-  try {
-    return core.ensureProfile({ bundleSrc: p.bundleSrc, dshHome: p.dshHome });
-  } catch (error) {
-    console.error("[openaccio] ensureProfile failed:", error);
-    return null;
-  }
 }
 
 function createWindow() {
@@ -97,6 +106,171 @@ function killTree(child) {
   } catch { /* ignore */ }
 }
 
+// ------------------------------------------------------------ Alibaba 连接器
+function alibabaFile() { return path.join(paths().userData, "alibaba.json"); }
+
+function encryptSecret(value) {
+  if (typeof value !== "string" || value === "") return null;
+  try {
+    if (safeStorage.isEncryptionAvailable()) return { enc: safeStorage.encryptString(value).toString("base64") };
+  } catch { /* fall through */ }
+  return { plain: value };
+}
+
+function decryptSecret(record) {
+  if (!record || typeof record !== "object") return "";
+  try {
+    if (record.enc) return safeStorage.decryptString(Buffer.from(record.enc, "base64"));
+    if (record.plain !== undefined) return String(record.plain);
+  } catch { /* ignore */ }
+  return "";
+}
+
+function loadAlibaba() {
+  const data = core.readJson(alibabaFile(), {});
+  let token = null;
+  try { const raw = decryptSecret(data.token); if (raw) token = JSON.parse(raw); } catch { token = null; }
+  return {
+    appKey: String(data.appKey || ""),
+    appSecret: decryptSecret(data.appSecret),
+    redirectUri: String(data.redirectUri || ""),
+    apiBase: String(data.apiBase || alibaba.DEFAULT_API_BASE),
+    syncBase: String(data.syncBase || alibaba.DEFAULT_SYNC_BASE),
+    authBase: String(data.authBase || alibaba.DEFAULT_AUTH_BASE),
+    token,
+  };
+}
+
+function saveAlibaba(patch) {
+  const current = loadAlibaba();
+  const next = { ...current, ...patch };
+  core.writeJson(alibabaFile(), {
+    appKey: next.appKey,
+    redirectUri: next.redirectUri,
+    apiBase: next.apiBase,
+    syncBase: next.syncBase,
+    authBase: next.authBase,
+    appSecret: encryptSecret(next.appSecret),
+    token: next.token ? encryptSecret(JSON.stringify(next.token)) : null,
+  });
+  return next;
+}
+
+function callbackModeFor(redirectUri) {
+  try {
+    const url = new URL(redirectUri);
+    if (url.protocol === "http:" && ["127.0.0.1", "localhost"].includes(url.hostname)) return "local";
+  } catch { /* ignore */ }
+  return "manual";
+}
+
+function alibabaStatus() {
+  const cfg = loadAlibaba();
+  const token = cfg.token || {};
+  return {
+    configured: Boolean(cfg.appKey && cfg.appSecret),
+    authorized: Boolean(token.accessToken),
+    appKey: cfg.appKey ? `${cfg.appKey.slice(0, 4)}…${cfg.appKey.slice(-4)}` : "",
+    redirectUri: cfg.redirectUri,
+    apiBase: cfg.apiBase,
+    syncBase: cfg.syncBase,
+    authBase: cfg.authBase,
+    account: token.account || "",
+    sellerId: token.sellerId || "",
+    expiresAt: Number(token.expiresAt || 0),
+    refreshExpiresAt: Number(token.refreshExpiresAt || 0),
+    hasRefreshToken: Boolean(token.refreshToken),
+    callbackMode: callbackModeFor(cfg.redirectUri),
+  };
+}
+
+function alibabaEnv(cfg) {
+  const token = cfg.token || {};
+  return {
+    OPENACCIO_ALIBABA_APP_KEY: cfg.appKey,
+    OPENACCIO_ALIBABA_APP_SECRET: cfg.appSecret,
+    OPENACCIO_ALIBABA_ACCESS_TOKEN: token.accessToken || "",
+    OPENACCIO_ALIBABA_REFRESH_TOKEN: token.refreshToken || "",
+    OPENACCIO_ALIBABA_EXPIRES_AT: String(token.expiresAt || 0),
+    OPENACCIO_ALIBABA_REFRESH_EXPIRES_AT: String(token.refreshExpiresAt || 0),
+    OPENACCIO_ALIBABA_API_BASE: cfg.apiBase,
+    OPENACCIO_ALIBABA_SYNC_BASE: cfg.syncBase,
+    OPENACCIO_ALIBABA_AUTH_BASE: cfg.authBase,
+    OPENACCIO_ALIBABA_ACCOUNT: token.account || "",
+    OPENACCIO_ALIBABA_SELLER_ID: token.sellerId || "",
+  };
+}
+
+async function refreshAlibabaIfNeeded(force = false) {
+  const cfg = loadAlibaba();
+  if (!cfg.token || !cfg.token.accessToken) return cfg;
+  if (!force && (!alibaba.isExpiring(cfg.token) || !cfg.token.refreshToken)) return cfg;
+  if (!cfg.token.refreshToken) return cfg;
+  const client = new alibaba.AlibabaClient({ appKey: cfg.appKey, appSecret: cfg.appSecret, apiBase: cfg.apiBase, syncBase: cfg.syncBase });
+  const fresh = await client.refreshToken(cfg.token.refreshToken);
+  return saveAlibaba({ token: { ...cfg.token, ...fresh } });
+}
+
+async function completeAlibabaAuth(code, state) {
+  if (pendingAlibabaState && state && state !== pendingAlibabaState) throw new Error("OAuth state 不匹配，请重新授权");
+  const cfg = loadAlibaba();
+  if (!cfg.appKey || !cfg.appSecret) throw new Error("请先填写 AppKey 和 AppSecret");
+  const client = new alibaba.AlibabaClient({ appKey: cfg.appKey, appSecret: cfg.appSecret, apiBase: cfg.apiBase, syncBase: cfg.syncBase });
+  const tokens = await client.createToken(String(code).trim());
+  saveAlibaba({ token: tokens });
+  pendingAlibabaState = "";
+  return alibabaStatus();
+}
+
+function stopAlibabaCallbackServer() {
+  if (alibabaCallbackServer) { try { alibabaCallbackServer.close(); } catch { /* ignore */ } alibabaCallbackServer = null; }
+}
+
+function startAlibabaCallbackServer(redirectUri, state) {
+  stopAlibabaCallbackServer();
+  let target;
+  try { target = new URL(redirectUri); } catch { return; }
+  const port = Number(target.port || 80);
+  const expectedPath = target.pathname || "/";
+  const server = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, `http://127.0.0.1:${port}`);
+      if (url.pathname !== expectedPath) { res.writeHead(404); res.end("Not found"); return; }
+      const code = url.searchParams.get("code");
+      const gotState = url.searchParams.get("state") || "";
+      if (!code) { res.writeHead(400); res.end("missing code"); return; }
+      await completeAlibabaAuth(code, gotState || state);
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end("<html><body style=\"font-family:Segoe UI,Microsoft YaHei;padding:40px\"><h2>OpenAccio 授权成功</h2><p>可以回到 OpenAccio 窗口并关闭本页。</p></body></html>");
+      send("alibaba-auth", { ok: true, status: alibabaStatus() });
+      stopAlibabaCallbackServer();
+    } catch (error) {
+      res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(`<h3>授权失败：${String(error.message || error)}</h3>`);
+      send("alibaba-auth", { ok: false, error: String(error.message || error), status: alibabaStatus() });
+    }
+  });
+  server.on("error", (error) => send("alibaba-auth", { ok: false, error: error.message, status: alibabaStatus() }));
+  server.listen(port, "127.0.0.1");
+  alibabaCallbackServer = server;
+  const timer = setTimeout(() => { if (alibabaCallbackServer === server) stopAlibabaCallbackServer(); }, 10 * 60 * 1000);
+  if (timer.unref) timer.unref();
+}
+
+function absorbAlibabaSessionToken(workspace) {
+  try {
+    const file = path.join(workspace, ".openaccio", alibaba.SESSION_FILE);
+    if (!fs.existsSync(file)) return;
+    const fresh = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (fresh && fresh.accessToken) {
+      const cfg = loadAlibaba();
+      saveAlibaba({ token: { ...(cfg.token || {}), ...fresh } });
+    }
+    fs.unlinkSync(file);
+  } catch { /* ignore */ }
+}
+
+// ------------------------------------------------------------ 运行时安装
 function extractNodeZip(zipPath, dest) {
   fs.rmSync(dest, { recursive: true, force: true });
   fs.mkdirSync(dest, { recursive: true });
@@ -118,7 +292,7 @@ function startRuntimeInstall(sender) {
   const p = paths();
   const log = (text) => { if (text && text.trim() !== "") sender.send("runtime-log", text); };
   try {
-    let nodeExe = core.findNodeExe(p.nodesDir);
+    let nodeExe = core.findNodeExe(paths().nodesDir);
     if (nodeExe === null) {
       log("首次运行：解压 Node.js 运行时……");
       extractNodeZip(p.nodeZip, p.nodesDir);
@@ -162,6 +336,7 @@ function startRuntimeInstall(sender) {
   }
 }
 
+// ------------------------------------------------------------ IPC: 基础
 ipcMain.handle("app:info", () => appInfo());
 
 ipcMain.handle("config:set", (_event, patch) => {
@@ -199,9 +374,71 @@ ipcMain.handle("workspace:choose", async () => {
 ipcMain.handle("runtime:install", (event) => { startRuntimeInstall(event.sender); return { started: true }; });
 ipcMain.handle("runtime:status", () => core.runtimeInfo({ userData: paths().userData, resourcesRoot: paths().resourcesRoot }));
 
-ipcMain.handle("chat:send", (_event, payload) => {
+// ------------------------------------------------------------ IPC: MCP
+ipcMain.handle("mcp:list", () => readMcp());
+ipcMain.handle("mcp:save", (_event, servers) => {
+  const p = paths();
+  const saved = core.saveMcpServers(p.userData, servers);
+  core.ensureProfile({ bundleSrc: p.bundleSrc, dshHome: p.dshHome, mcpServers: saved });
+  return { servers: saved, profileDir: path.join(p.dshHome, "profiles", "openaccio") };
+});
+
+// ------------------------------------------------------------ IPC: Alibaba
+ipcMain.handle("alibaba:status", () => alibabaStatus());
+ipcMain.handle("alibaba:save-config", (_event, patch) => {
+  const current = loadAlibaba();
+  const next = {
+    appKey: typeof patch?.appKey === "string" ? patch.appKey.trim() : current.appKey,
+    appSecret: typeof patch?.appSecret === "string" && patch.appSecret.trim() !== "" ? patch.appSecret.trim() : current.appSecret,
+    redirectUri: typeof patch?.redirectUri === "string" ? patch.redirectUri.trim() : current.redirectUri,
+    apiBase: typeof patch?.apiBase === "string" && patch.apiBase.trim() !== "" ? patch.apiBase.trim() : current.apiBase,
+    syncBase: typeof patch?.syncBase === "string" && patch.syncBase.trim() !== "" ? patch.syncBase.trim() : current.syncBase,
+    authBase: typeof patch?.authBase === "string" && patch.authBase.trim() !== "" ? patch.authBase.trim() : current.authBase,
+    token: current.token,
+  };
+  saveAlibaba(next);
+  return alibabaStatus();
+});
+ipcMain.handle("alibaba:authorize", async () => {
+  const cfg = loadAlibaba();
+  if (!cfg.appKey || !cfg.appSecret) throw new Error("请先填写 AppKey 和 AppSecret");
+  if (!cfg.redirectUri) throw new Error("请先填写回调地址 redirect_uri");
+  const state = crypto.randomBytes(12).toString("hex");
+  pendingAlibabaState = state;
+  const authUrl = alibaba.buildAuthUrl({ authBase: cfg.authBase, appKey: cfg.appKey, redirectUri: cfg.redirectUri, state });
+  const mode = callbackModeFor(cfg.redirectUri);
+  if (mode === "local") startAlibabaCallbackServer(cfg.redirectUri, state);
+  return { authUrl, state, mode };
+});
+ipcMain.handle("alibaba:complete", async (_event, payload) => {
+  return completeAlibabaAuth(payload?.code || "", payload?.state || pendingAlibabaState);
+});
+ipcMain.handle("alibaba:refresh", async () => {
+  await refreshAlibabaIfNeeded(true);
+  return alibabaStatus();
+});
+ipcMain.handle("alibaba:disconnect", () => {
+  saveAlibaba({ token: null });
+  pendingAlibabaState = "";
+  return alibabaStatus();
+});
+ipcMain.handle("alibaba:test", async () => {
+  try {
+    const cfg = await refreshAlibabaIfNeeded();
+    const client = new alibaba.AlibabaClient({ appKey: cfg.appKey, appSecret: cfg.appSecret, accessToken: cfg.token?.accessToken, apiBase: cfg.apiBase, syncBase: cfg.syncBase });
+    const res = await client.productList({ current_page: "1", page_size: "1", language: "en_US" });
+    return { ok: true, sample: JSON.stringify(res).slice(0, 500) };
+  } catch (error) {
+    return { ok: false, error: String(error.message || error) };
+  }
+});
+
+// ------------------------------------------------------------ IPC: 对话
+ipcMain.handle("chat:send", async (_event, payload) => {
   const sender = _event.sender;
-  if (chatChild) throw new Error("已有任务正在运行，请等待完成或取消");
+  const sessionId = payload.sessionId;
+  if (!sessionId) throw new Error("缺少 sessionId");
+  if (chatChildren.has(sessionId)) throw new Error("该会话正在运行，请等待完成或停止");
   const p = paths();
   const config = core.loadConfig(p.userData, p.documents);
   if (!config.apiKey || config.apiKey.trim() === "") throw new Error("missing-api-key");
@@ -209,12 +446,15 @@ ipcMain.handle("chat:send", (_event, payload) => {
   if (!runtime.ready) throw new Error("runtime-not-ready");
   const workspace = config.workspace;
   fs.mkdirSync(workspace, { recursive: true });
-  core.ensureProfile({ bundleSrc: p.bundleSrc, dshHome: p.dshHome });
+  core.ensureProfile({ bundleSrc: p.bundleSrc, dshHome: p.dshHome, mcpServers: readMcp() });
+  let alibabaCfg;
+  try { alibabaCfg = await refreshAlibabaIfNeeded(); } catch (error) { console.error("[openaccio] alibaba refresh failed:", error); alibabaCfg = loadAlibaba(); }
   const permission = payload.permission === "workspace" ? "workspace-write" : "danger-full-access";
   const args = ["--profile", "openaccio", "--json", "--approval-policy", "never", "--permission-mode", permission];
   if (typeof payload.dshSessionId === "string" && payload.dshSessionId.trim() !== "") args.push("--session-id", payload.dshSessionId.trim());
   const env = {
     ...process.env,
+    ...alibabaEnv(alibabaCfg),
     DSH_HOME: p.dshHome,
     OPENACCIO_DATA_DIR: path.join(workspace, ".openaccio"),
     OPENACCIO_WORKSPACE: workspace,
@@ -226,8 +466,7 @@ ipcMain.handle("chat:send", (_event, payload) => {
   } else {
     child = spawn("dsh", args, { cwd: workspace, env, shell: process.platform === "win32", windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
   }
-  chatChild = child;
-  const sessionId = payload.sessionId;
+  chatChildren.set(sessionId, child);
   let buffer = "";
   const handleLine = (line) => {
     const trimmed = line.trim();
@@ -256,12 +495,13 @@ ipcMain.handle("chat:send", (_event, payload) => {
     stderrTail = (stderrTail + text).slice(-2000);
   });
   child.on("error", (error) => {
-    chatChild = null;
+    chatChildren.delete(sessionId);
     sender.send("chat-done", { sessionId, code: -1, error: error.message, stderr: stderrTail });
   });
   child.on("close", (code) => {
     if (buffer.trim() !== "") handleLine(buffer);
-    chatChild = null;
+    chatChildren.delete(sessionId);
+    absorbAlibabaSessionToken(workspace);
     sender.send("chat-done", { sessionId, code, stderr: stderrTail });
   });
   const rolePrompt = typeof payload.rolePrompt === "string" ? payload.rolePrompt.trim() : "";
@@ -271,8 +511,10 @@ ipcMain.handle("chat:send", (_event, payload) => {
   return { started: true };
 });
 
-ipcMain.handle("chat:cancel", () => {
-  if (chatChild) killTree(chatChild);
+ipcMain.handle("chat:cancel", (_event, payload) => {
+  const sessionId = payload && payload.sessionId;
+  if (sessionId) { const child = chatChildren.get(sessionId); if (child) killTree(child); }
+  else for (const child of chatChildren.values()) killTree(child);
   return { ok: true };
 });
 
@@ -308,8 +550,9 @@ app.whenReady().then(() => {
 });
 
 app.on("before-quit", () => {
-  killTree(chatChild);
+  for (const child of chatChildren.values()) killTree(child);
   killTree(runtimeChild);
+  stopAlibabaCallbackServer();
 });
 
 app.on("window-all-closed", () => { app.quit(); });

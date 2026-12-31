@@ -9,19 +9,18 @@
 |---|---|---|
 | **v0.1.0** | DSH bundle + 20 个 `accio_*` 工具 + CLI（init/run/tick/demo/doctor）+ 本地数据层 + 离线/在线测试 + Windows `install.ps1` | 已发布 |
 | **v0.2.0** | Electron 桌面界面（仿 accio work 左侧导航、派活输入卡、专家切换、会话、自动任务、资料库）+ 内置 Node 22 运行时 + 一键安装 DSH + Windows 便携包（184MB） | 已发布 |
+| **v0.3.0** | 多会话并发（每会话独立 DSH 进程）+ MCP 配置页（stdio / streamable-http 写入 profile）+ 阿里国际站连接器（OAuth、加密 token 自动刷新、商品/订单/类目只读、图片上传、schema.get + add.draft、写操作确认与审计） | 已发布（真实店铺待验证） |
 
 ## 下一步版本
 
-### v0.3.0 — 阿里国际站连接器（只读 + 草稿发布）
 
-**目标**：让 OpenAccio 能安全地拿到阿里国际站后台数据，并在人工确认下创建商品草稿。
+### v0.3.1 — 真实店铺验证与连接器补完
 
-- 连接器页：填写 AppKey/AppSecret → 打开 OAuth 授权链接 → 本地回调 → token 加密存储 + 自动刷新；
-- Agent 工具：`alibaba_product_list`、`alibaba_product_get`、`alibaba_product_status`、`alibaba_order_list`、`alibaba_category_get`、`alibaba_category_attributes`、`alibaba_upload_image`、`alibaba_publish_product`（默认 `add.draft`）；
-- 发布/改价/改库存前二次确认；写操作记审计日志；
-- 文档：[阿里国际站接入指南](alibaba-open-platform.md)。
+- 用真实 AppKey/店铺验证 OAuth、token 刷新、商品/订单/类目读取、图片上传与草稿发布；
+- 补充 `alibaba_category_attributes` 等类目属性读取，处理不同权限包的接口差异；
+- 修正真实接口返回结构差异与错误提示。
 
-**验收**：真实店铺可拉商品/订单/类目；图片可上传；`schema.get` 成功；能创建商品草稿（不直接上线）；刷新 token 后仍可用。
+**验收**：真实店铺跑通 OAuth → 读数据 → 上传图片 → `schema.get` → 草稿创建。
 
 ### v0.4.0 — 发布与运营闭环
 
@@ -83,5 +82,5 @@
 
 1. **阿里开放平台审核**：企业认证、应用审核、API 权限审批周期不可控；没有权限就没有数据/发布能力。
 2. **接口/控制台变化**：网关域名、权限包名称、schema 规则可能调整，需按控制台文档适配。
-3. **Windows 真机验证**：v0.2.0 的桌面版与首次运行时安装仍待 Windows 真机确认。
+3. **Windows 真机验证**：v0.3.0 的桌面版、首次运行时安装与连接器仍待 Windows 真机确认。
 4. **写入风险**：商品发布与价格/库存修改会影响真实业务，必须保留草稿、二次确认与回滚路径。
