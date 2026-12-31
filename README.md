@@ -17,6 +17,17 @@ OpenAccio 复刻了 accio work 的产品骨架——多 Agent 团队、技能、
 
 功能逐项对照与差异见 [docs/feature-comparison.md](docs/feature-comparison.md)；对 accio work v0.44.2 的逆向分析见 [docs/REA-accio-work.md](docs/REA-accio-work.md)；下载与环境记录见 [docs/download-record.md](docs/download-record.md)。
 
+## 文档
+
+| 文档 | 内容 |
+|---|---|
+| [docs/alibaba-open-platform.md](docs/alibaba-open-platform.md) | 阿里国际站（ICBU）开放平台接入：应用创建、OAuth、数据读取、图片上传与商品发布 |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | 后续迭代路线图（v0.3.0 阿里连接器 → v1.0.0 稳定版） |
+| [docs/feature-comparison.md](docs/feature-comparison.md) | 与 accio work 的功能对照、当前差异与未实现项 |
+| [docs/REA-accio-work.md](docs/REA-accio-work.md) | accio work v0.44.2 逆向分析 |
+| [docs/download-record.md](docs/download-record.md) | 下载来源、版本、哈希与运行环境 |
+| [docs/RELEASE-v0.2.0.md](docs/RELEASE-v0.2.0.md) | 桌面版发布说明 |
+
 ## 复用什么 / 新增与替换什么
 
 | 来源 | 内容 |
@@ -170,13 +181,27 @@ OpenAccio/
 
 ## 已知限制（当前版本）
 
-- 连接器只做本地注册表，不调用 Shopify/Amazon 等平台 API；无 IM 渠道、无图片/视频生成、无浏览器 CDP 接管、无云同步与配额。
+- 连接器只做本地注册表，不调用 Shopify/Amazon 等平台 API；**阿里国际站连接器尚未内置**，接入方案见 [docs/alibaba-open-platform.md](docs/alibaba-open-platform.md)，计划 v0.3.0 实现。
+- 无 IM 渠道、无图片/视频生成、无浏览器 CDP 接管、无云同步与配额。
 - 选品/供应商评分是确定性算法（输入驱动），不接实时市场数据。
 - 无桌面托盘与设备配对；自动化依赖本机 `openaccio tick`（Windows 任务计划程序触发）。
 - 目标平台仅 Windows 10/11 x64；桌面版与 CLI 的 Windows 真机验收尚未完成。
 - 桌面版首次安装 DSH 依赖需要网络；若 npm 安装失败，设置页会显示日志。
 - 桌面版部分页面为占位（手机遥控电脑、消息渠道、图片/视频生成）。
 - 详细清单见 [docs/feature-comparison.md](docs/feature-comparison.md)。
+
+## 路线图
+
+完整迭代计划见 [docs/ROADMAP.md](docs/ROADMAP.md)：
+
+- **v0.3.0** 阿里国际站连接器（OAuth、商品/订单只读、图片上传、商品草稿发布）
+- **v0.4.0** 发布与运营闭环（Schema 表单、草稿箱、审核同步、店铺看板）
+- **v0.5.0** 数据同步与自动化
+- **v0.6.0** 消息渠道与协作
+- **v0.7.0** 多 Agent 团队
+- **v0.8.0** 设计与媒体
+- **v0.9.0** 插件/技能生态
+- **v1.0.0** 稳定版（安装器、签名、自动更新）
 
 ## License
 

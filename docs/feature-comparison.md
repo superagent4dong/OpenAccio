@@ -17,7 +17,7 @@
 | 8 | 技能 Skills | 官方/本地/上传、市场目录、自动提取、更新/分享 | DSH skills + `accio_skill_list/read`（本地 `.openaccio/skills`） | 🟡 | 无市场、自动提取、分享 |
 | 9 | 插件 Plugins | 插件市场、安装/升级/卸载、插件内 MCP/CLI 工具 | DSH bundle/plugin（本仓库即 bundle） | 🟡 | 无插件市场/管理 UI（用 `dsh plugin`） |
 | 10 | MCP | 自定义 server、OAuth（Google/GitHub/飞书/1688）、MCP apps | 复用 DSH `mcp-client`/`mcp-resources` | ✅ | 需在 DSH profile 配 MCP 条目；无 OAuth 向导 |
-| 11 | 连接器 | Shopify/eBay/TikTok Shop/1688 等 OAuth 店铺授权 | `accio_store_add/list` 本地注册表 | 🟡 | 不调用平台 API、不自动登录 |
+| 11 | 连接器 | Shopify/eBay/TikTok Shop/1688 等 OAuth 店铺授权 | `accio_store_add/list` 本地注册表 | 🟡 | 不调用平台 API、不自动登录；阿里国际站接入方案见 [alibaba-open-platform.md](alibaba-open-platform.md)，计划 v0.3.0 |
 | 12 | 定时任务 | cron/webhook/运行历史/推荐/采集与库存调度 | `accio_automation_create/list/run/toggle` + `openaccio tick [--execute]`（interval/daily/cron） | ✅ | 无 webhook/UI/历史报告；需本机定时器触发 |
 | 13 | IM 渠道 | 微信/钉钉/飞书/Telegram/Discord 等 | — | ⬜ | 未实现 |
 | 14 | 浏览器自动化 | CDP + Chrome 扩展 + Patchright + 采购工具条 | DSH `web_search` / `web_fetch` | 🟡 | 无 CDP 接管、登录态浏览器、扩展 |
