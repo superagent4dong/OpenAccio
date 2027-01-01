@@ -514,6 +514,21 @@ ipcMain.handle("library:delete", (_event, payload) => {
 });
 
 // ------------------------------------------------------------ IPC: 自动更新
+function lastUpdateStatus() {
+  try {
+    const root = path.join(paths().userData, "updates");
+    if (!fs.existsSync(root)) return null;
+    const entries = fs.readdirSync(root).map((name) => {
+      const dir = path.join(root, name); const log = path.join(dir, "apply-update.log"); const st = path.join(dir, "update-status.txt");
+      if (!fs.existsSync(log) && !fs.existsSync(st)) return null;
+      const m = Math.max(fs.existsSync(log) ? fs.statSync(log).mtimeMs : 0, fs.existsSync(st) ? fs.statSync(st).mtimeMs : 0);
+      return { version: name, m, log, status: fs.existsSync(st) ? fs.readFileSync(st, "utf8").trim() : "unknown" };
+    }).filter(Boolean).sort((a, b) => b.m - a.m);
+    if (!entries.length) return null;
+    const latest = entries[0];
+    return { version: latest.version, status: latest.status || "unknown", log: latest.log };
+  } catch { return null; }
+}
 ipcMain.handle("update:check", async () => {
   try {
     const info = await updates.checkForUpdate({ repo: UPDATE_REPO, currentVersion: app.getVersion() });
@@ -523,7 +538,7 @@ ipcMain.handle("update:check", async () => {
     return { available: false, currentVersion: app.getVersion(), error: String(error.message || error) };
   }
 });
-ipcMain.handle("update:status", () => ({ currentVersion: app.getVersion(), info: updateState.info, downloaded: Boolean(updateState.path), error: updateState.error }));
+ipcMain.handle("update:status", () => ({ currentVersion: app.getVersion(), info: updateState.info, downloaded: Boolean(updateState.path), error: updateState.error, lastUpdate: lastUpdateStatus() }));
 ipcMain.handle("update:download", async (event) => {
   try {
     if (!updateState.info) updateState.info = await updates.checkForUpdate({ repo: UPDATE_REPO, currentVersion: app.getVersion() });
@@ -562,13 +577,28 @@ ipcMain.handle("update:install", async () => {
     if (!fs.existsSync(path.join(installDir, "OpenAccio.exe"))) throw new Error("当前安装目录无效：" + installDir);
     const backupDir = path.join(updateDir, "backup");
     const logFile = path.join(updateDir, "apply-update.log");
+    const statusFile = path.join(updateDir, "update-status.txt");
     const batch = path.join(updateDir, "apply-update.cmd");
+    const vbs = path.join(updateDir, "launch-update.vbs");
     fs.writeFileSync(batch, updates.buildApplyUpdateBatch(), "ascii");
-    const env = { ...process.env, ...updates.buildApplyUpdateEnv({ pid: process.pid, installDir, sourceRoot, backupDir, logFile }) };
-    const child = spawn(process.env.ComSpec || "cmd.exe", ["/d", "/c", batch], { cwd: updateDir, env, detached: true, stdio: "ignore", windowsHide: true });
+    fs.writeFileSync(vbs, updates.buildHiddenLauncherVbs(), "ascii");
+    try { fs.rmSync(statusFile, { force: true }); } catch { /* ignore */ }
+    const env = { ...process.env, ...updates.buildApplyUpdateEnv({ pid: process.pid, installDir, sourceRoot, backupDir, logFile, statusFile }) };
+    // 用 wscript 隐藏启动批处理：Windows 11 默认终端下直接 spawn cmd 会弹出黑窗（之前用户看到的 find "<PID>" 窗口）。
+    const wscript = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "wscript.exe");
+    const child = fs.existsSync(wscript)
+      ? spawn(wscript, [vbs, batch], { cwd: updateDir, env, detached: true, stdio: "ignore", windowsHide: true })
+      : spawn(process.env.ComSpec || "cmd.exe", ["/d", "/c", batch], { cwd: updateDir, env, stdio: "ignore", windowsHide: true }); // 不 detached：detached+windowsHide 在 Windows 上会忽略隐藏标志而弹出黑窗
     child.unref();
-    setTimeout(() => app.quit(), 500);
-    return { ok: true, launching: true, backupDir, installDir };
+    // 主动结束主进程（写状态文件后由批处理等待该 PID 消失再替换文件）：不依赖可能被阻塞的 app.quit。
+    setTimeout(() => {
+      for (const c of chatChildren.values()) killTree(c);
+      killTree(runtimeChild);
+      try { stopAlibabaCallbackServer(); } catch { /* ignore */ }
+      try { closeAccioLoginServer(); } catch { /* ignore */ }
+      app.exit(0);
+    }, 800);
+    return { ok: true, launching: true, backupDir, installDir, logFile };
   } catch (error) {
     return { ok: false, error: String(error.message || error), fallbackPath: updateState.path || "" };
   }

@@ -12,13 +12,14 @@
 | **v0.3.0** | 多会话并发（每会话独立 DSH 进程）+ MCP 配置页（stdio / streamable-http 写入 profile）+ 阿里国际站连接器（OAuth、加密 token 自动刷新、商品/订单/类目只读、图片上传、schema.get + add.draft、写操作确认与审计） | 已发布 |
 | **v0.4.0** | 自动更新（GitHub Releases + SHA-256 校验）+ 资料库双向读写（冲突/重试）+ 发布运营闭环（Schema 表单、草稿箱、确认发布/更新、批量队列、审核同步、看板与日报）+ MCP 连接测试与 sbroenne/CursorTouch 预设 + 上游检查脚本与 Action + 按授权清单适配阿里 API | 已发布 |
 | **v0.5.0** | 真实店铺链路（OAuth 修复、token 刷新、商品/类目/Schema、图片上传、草稿、订单）+ Schema 字段表单/草稿差异 + 队列失败聚合与重试 + 团队/群聊/任务板/记忆 + 技能与连接器市场 + NSIS 安装器 + 自动更新备份回滚 + 安全审计/兼容性矩阵 | 已发布（Windows 真机待验；安装器未签名） |
+| **v0.7.2** | 修复更新黑窗：`detached`+`windowsHide` 在 Windows 失效 → wscript 隐藏启动；等待循环用 ping；xcopy 失败回滚并写原因；`update-status.txt`；下次启动显示上次更新结果/日志；`app.exit(0)` | 已发布（Windows 真机更新未验证） |
 | **v0.7.1** | 更新横幅右上角悬浮；左下角 Accio Work 登录状态与点击登录、消息/设置图标可用；设计页上传参考图 + 提示词生成新图（Accio CDN 上传 + 图片编辑 SSE）；新增上传/编辑请求断言 | 已发布（真实 Accio 图片编辑未验证） |
 | **v0.7.0** | 更新修复（ASCII 批处理 + 环境变量路径 + 运行期安装目录 + 回滚日志）；会话删除并归档到 MEMORY.md（修正 tags 解析与 chatCancel 转发）；远程技能/插件市场；MCP 按 Agent profile 绑定 + stdio 工具白名单代理；Shopify Admin API / WooCommerce REST 与密钥加密；Telegram/Discord/飞书/钉钉/企微渠道 + Telegram 入站；团队多 Agent 自动派发（关键词拆解、顺序执行、汇总通知）；新增 5 组测试 | 已发布（真实店铺/渠道/派发与 Windows 真机待验） |
 | **v0.6.0** | Accio Work OAuth PKCE 登录 + token 加密存储/刷新/userinfo + 本地网关 seller tools；图片 SSE 生成（gemini-3-pro-image / gemini-3.1-flash-image / gpt-image-2）+ 视频异步提交/查询（Veo 3.1 Fast / HappyHorse / gemini-omni-flash-preview）；模板库与素材库；生成→选择→上传图片银行→回填 scImages→草稿；Windows CI + 可选签名；文档 | 已发布（真实 Accio 登录/媒体/网关未验证；Windows 真机与签名待验） |
 
 ## 下一步版本
 
-### v0.7.2 — 真实链路验证与 Windows 真机验收
+### v0.7.3 — 真实链路验证与 Windows 真机验收
 
 - 在 Windows 10/11 x64 上跑 `npm test`、桌面端启动、首次运行时安装、连接器真实授权；
 - 完成真实 Accio Work 登录（滑块验证码需人工），验证图片/视频接口真实返回与错误分支；

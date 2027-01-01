@@ -81,36 +81,58 @@ async function fetchChecksum(url, { fetchImpl = fetch } = {}) {
 function buildApplyUpdateBatch({ maxWaitSec = 120 } = {}) {
   return [
     "@echo off",
-    "setlocal EnableExtensions",
+    "setlocal EnableExtensions EnableDelayedExpansion",
     "set /a WAITED=0",
+    'set "HAD_BACKUP=0"',
+    'set "STATUS=failed"',
     ":wait",
     'tasklist /FI "PID eq %UPDATE_PID%" 2>nul | find "%UPDATE_PID%" >nul',
-    "if not errorlevel 1 (",
-    "  if %WAITED% GEQ %UPDATE_MAX_WAIT% goto failed",
-    "  set /a WAITED+=1",
-    "  timeout /t 1 /nobreak >nul",
-    "  goto wait",
-    ")",
-    'if not exist "%UPDATE_SOURCE_DIR%\\%UPDATE_EXE%" goto failed',
+    "if errorlevel 1 goto appgone",
+    "if !WAITED! GEQ %UPDATE_MAX_WAIT% ( set \"STATUS=failed:wait-timeout\" & goto failed )",
+    "set /a WAITED+=1",
+    "ping -n 2 127.0.0.1 >nul",
+    "goto wait",
+    ":appgone",
+    'if not exist "%UPDATE_SOURCE_DIR%\\%UPDATE_EXE%" ( set "STATUS=failed:source-missing" & goto failed )',
+    'if not exist "%UPDATE_INSTALL_DIR%" ( set "STATUS=failed:install-missing" & goto failed )',
     'if exist "%UPDATE_INSTALL_DIR%\\%UPDATE_EXE%" (',
     '  if exist "%UPDATE_BACKUP_DIR%" rmdir /S /Q "%UPDATE_BACKUP_DIR%"',
     '  xcopy /E /I /Y /Q "%UPDATE_INSTALL_DIR%\\*" "%UPDATE_BACKUP_DIR%\\" >nul 2>nul',
+    "  if errorlevel 1 ( set \"STATUS=failed:backup\" & goto failed )",
+    '  set "HAD_BACKUP=1"',
     ")",
     'xcopy /E /I /Y /Q "%UPDATE_SOURCE_DIR%\\*" "%UPDATE_INSTALL_DIR%\\" >nul 2>nul',
+    "if errorlevel 1 goto rollback",
     'if not exist "%UPDATE_INSTALL_DIR%\\%UPDATE_EXE%" goto rollback',
+    '>"%UPDATE_STATUS%" echo ok',
+    '>>"%UPDATE_LOG%" echo [%DATE% %TIME%] update ok',
     'start "" "%UPDATE_INSTALL_DIR%\\%UPDATE_EXE%"',
     "endlocal",
     "exit /b 0",
     ":rollback",
-    'if exist "%UPDATE_BACKUP_DIR%\\" xcopy /E /I /Y /Q "%UPDATE_BACKUP_DIR%\\*" "%UPDATE_INSTALL_DIR%\\" >nul 2>nul',
+    '>>"%UPDATE_LOG%" echo [%DATE% %TIME%] copy failed, rolling back',
+    'if not "!HAD_BACKUP!"=="1" ( set "STATUS=failed:copy-no-backup" & goto failed )',
+    'xcopy /E /I /Y /Q "%UPDATE_BACKUP_DIR%\\*" "%UPDATE_INSTALL_DIR%\\" >nul 2>nul',
+    "if errorlevel 1 (",
+    '  set "STATUS=failed:copy-rollback-failed"',
+    '  >>"%UPDATE_LOG%" echo [%DATE% %TIME%] rollback failed',
+    ") else (",
+    '  set "STATUS=failed:copy-rolled-back"',
+    '  >>"%UPDATE_LOG%" echo [%DATE% %TIME%] rollback ok',
+    ")",
     ":failed",
-    '>>"%UPDATE_LOG%" echo [%DATE% %TIME%] update failed',
+    '>"%UPDATE_STATUS%" echo !STATUS!',
+    '>>"%UPDATE_LOG%" echo [%DATE% %TIME%] update failed status=!STATUS!',
     "endlocal",
     "exit /b 1",
   ].join("\r\n") + "\r\n";
 }
-function buildApplyUpdateEnv({ pid, exeName = "OpenAccio.exe", installDir, sourceRoot, backupDir, logFile, maxWaitSec = 120 }) {
-  return { UPDATE_PID: String(pid), UPDATE_EXE: exeName, UPDATE_INSTALL_DIR: installDir, UPDATE_SOURCE_DIR: sourceRoot, UPDATE_BACKUP_DIR: backupDir, UPDATE_LOG: logFile, UPDATE_MAX_WAIT: String(maxWaitSec) };
+/** Windows 隐藏启动器：wscript 是 GUI 子系统程序，窗口样式 0 运行批处理，避免 Windows 11 默认终端弹出黑窗。 */
+function buildHiddenLauncherVbs() {
+  return ['Set sh = CreateObject("WScript.Shell")', 'sh.Run """" & WScript.Arguments(0) & """", 0, False', ""].join("\r\n");
+}
+function buildApplyUpdateEnv({ pid, exeName = "OpenAccio.exe", installDir, sourceRoot, backupDir, logFile, statusFile, maxWaitSec = 120 }) {
+  return { UPDATE_PID: String(pid), UPDATE_EXE: exeName, UPDATE_INSTALL_DIR: installDir, UPDATE_SOURCE_DIR: sourceRoot, UPDATE_BACKUP_DIR: backupDir, UPDATE_LOG: logFile, UPDATE_STATUS: statusFile || "", UPDATE_MAX_WAIT: String(maxWaitSec) };
 }
 
-module.exports = { parseVersion, compareVersions, checkForUpdate, downloadFile, fetchChecksum, buildApplyUpdateBatch, buildApplyUpdateEnv };
+module.exports = { parseVersion, compareVersions, checkForUpdate, downloadFile, fetchChecksum, buildApplyUpdateBatch, buildApplyUpdateEnv, buildHiddenLauncherVbs };

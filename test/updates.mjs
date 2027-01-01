@@ -40,4 +40,18 @@ assert.equal(env.UPDATE_PID, "1234");
 assert.equal(env.UPDATE_INSTALL_DIR, "C:\\Users\\info\\OneDrive\\桌面\\OpenAccio");
 assert.equal(env.UPDATE_EXE, "OpenAccio.exe");
 assert.ok(batch.includes("start \"\" \"%UPDATE_INSTALL_DIR%\\%UPDATE_EXE%\""));
+// v0.7.2：隐藏启动器 + 去掉 timeout（无控制台输入时会失败）+ 校验拷贝结果 + 状态文件
+assert.ok(batch.includes("ping -n 2 127.0.0.1 >nul"));
+assert.ok(!batch.includes("timeout /t"));
+assert.ok(batch.includes("%UPDATE_STATUS%"));
+assert.ok(batch.includes("if errorlevel 1 goto rollback"));
+assert.ok(batch.includes('set \"STATUS=failed:backup\"'));
+assert.ok(batch.includes("failed:copy-rolled-back"));
+assert.ok(batch.includes("failed:wait-timeout"));
+const vbs = updates.buildHiddenLauncherVbs();
+assert.ok(vbs.includes("WScript.Shell"));
+assert.ok(vbs.includes(", 0, False"));
+assert.ok(vbs.includes("WScript.Arguments(0)"));
+const env2 = updates.buildApplyUpdateEnv({ pid: 1, installDir: "C:\\Users\\info\\OneDrive\\桌面\\OpenAccio", sourceRoot: "C:\\tmp\\new", backupDir: "C:\\b", logFile: "C:\\l.log", statusFile: "C:\\s.txt" });
+assert.equal(env2.UPDATE_STATUS, "C:\\s.txt");
 console.log("update tests passed");

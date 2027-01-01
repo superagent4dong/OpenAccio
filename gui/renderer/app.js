@@ -151,7 +151,7 @@
     market: { skills: [], mcp: [], connectors: [], error: "", notice: "", testResults: {}, loaded: false, remoteUrl: "", remoteIndex: null, remoteInstalled: { skills: {}, plugins: {} }, remoteLoading: false },
     accioWork: { status: null, pending: false, error: "", notice: "", loginUrl: "", gatewayTools: [], gatewayToolName: "", gatewayArgs: "{}", gatewayResult: "", gatewayBusy: false },
     media: { tab: "image", catId: "", ref: null, prompt: "", model: "gemini-3-pro-image", aspectRatio: "1:1", resolution: "2K", duration: 8, ratio: "16:9", videoResolution: "720P", videoModel: "veo-3.1-fast-generate-001", templates: [], assets: [], selected: [], uploaded: {}, busy: false, videoTaskId: "", videoStatus: "", error: "", notice: "", facts: { product: "", scene: "", feature: "" }, templateId: "" },
-    update: { info: null, downloaded: false, downloading: false, progress: 0, error: "" },
+    update: { info: null, downloaded: false, downloading: false, progress: 0, error: "", lastUpdate: null },
     confirm: null,
     mcpStatus: {},
   };
@@ -607,6 +607,7 @@
       '<div class="field"><label>工作目录</label><div class="row"><input class="grow" data-field="workspace" value="' + esc(state.config.workspace) + '" /><button class="btn small" data-action="choose-workspace">选择</button></div><div class="hint">所有会话与 .openaccio 数据都保存在这个目录。</div></div>' +
       '<div class="field"><label>权限模式</label><select data-field="permission"><option value="full"' + (state.config.permission === "full" ? " selected" : "") + '>完全访问（可运行命令与写文件）</option><option value="workspace"' + (state.config.permission === "workspace" ? " selected" : "") + '>仅工作区写入</option></select></div>' +
       '<div class="field"><label>版本与更新</label><div class="row"><div class="grow"><div class="status-line">当前版本 v' + esc(state.version) + '</div><div class="hint">' + (state.update.info ? "发现新版本 v" + esc(state.update.info.latestVersion) : state.update.error ? esc(state.update.error) : "已是最新（或尚未检查）") + '</div></div><button class="btn small" data-action="update-check">检查更新</button>' + (state.update.downloaded ? '<button class="btn small primary" data-action="update-install">重启更新</button>' : state.update.info ? '<button class="btn small primary" data-action="update-download">下载</button>' : '') + '</div></div>' +
+        (state.update.lastUpdate ? '<div class="hint" style="margin:4px 0 8px">上次更新（v' + esc(state.update.lastUpdate.version) + '）：' + esc(state.update.lastUpdate.status === "ok" ? "成功" : String(state.update.lastUpdate.status || "").indexOf("failed") === 0 ? "失败（" + state.update.lastUpdate.status.replace(/^failed:?/, "") + "），日志：" + state.update.lastUpdate.log : "状态未知，日志：" + state.update.lastUpdate.log) + '</div>' : "") +
       '<div class="field"><label>AI 运行时</label><div class="row"><div class="grow"><div class="status-line"><span class="status-dot ' + (ready ? "ok" : "bad") + '"></span>' + statusText + '</div><div class="hint">' + (ready ? "DSH 已可用。" : "首次安装会下载约 800MB 依赖，需要网络，通常 1-3 分钟。") + '</div></div><button class="btn small' + (ready ? "" : " primary") + '" data-action="install-runtime"' + (state.runtimeInstalling ? " disabled" : "") + '>' + (state.runtimeInstalling ? "安装中…" : ready ? "重新安装" : "一键安装运行时") + '</button></div>' +
       (state.runtimeLog ? '<div class="log" id="runtime-log">' + esc(state.runtimeLog) + '</div>' : "") + '</div>' +
       '<div class="modal-actions"><button class="btn" data-action="close-modal">稍后</button><button class="btn primary" data-action="save-settings">' + (isSetup ? "保存并开始" : "保存") + '</button></div>' +
@@ -1734,6 +1735,7 @@
     if (!state.config.apiKey || !state.runtime.ready) { state.modal = "setup"; }
     render();
     loadAccioWorkStatus().then(function () { render(); }).catch(function () {});
+    api.updateStatus().then(function (s) { if (s && s.lastUpdate) { state.update.lastUpdate = s.lastUpdate; render(); } }).catch(function () {});
     checkUpdate(true).then(function () { if (state.update.info) render(); }).catch(function () {});
     setInterval(function () { checkUpdate(true).then(function () { if (state.update.info) render(); }).catch(function () {}); }, 6 * 60 * 60 * 1000);
   }
