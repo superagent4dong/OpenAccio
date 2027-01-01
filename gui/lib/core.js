@@ -40,7 +40,7 @@ function loadConfig(userData, documentsDir) {
 function saveConfig(userData, patch, documentsDir) {
   const current = loadConfig(userData, documentsDir);
   const next = { ...current };
-  for (const key of ["apiKey", "workspace", "permission", "agent", "agentMode", "model"]) {
+  for (const key of ["apiKey", "workspace", "permission", "agent", "agentMode", "model", "teamId"]) {
     if (typeof patch[key] === "string") next[key] = patch[key];
   }
   if (Number.isFinite(patch.totalTokens)) next.totalTokens = Math.max(0, Math.trunc(patch.totalTokens));

@@ -20,6 +20,7 @@ const remoteMarket = require("./lib/remote-market.js");
 const mcpPolicy = require("./lib/mcp-policy.js");
 const channels = require("./lib/channels.js");
 const teamRun = require("./lib/team-run.js");
+const expertsLib = require("./lib/experts.js");
 const schemaTools = require("./lib/schema.js");
 const accio = require("./lib/accio-work.js");
 const sessionSummary = require("./lib/sessions.js");
@@ -968,6 +969,11 @@ ipcMain.handle("connector:create-draft", async (_event, payload = {}) => {
   throw new Error("该连接器尚未实现草稿创建：" + id);
 });
 // ------------------------------------------------------------ IPC: 团队 / 市场
+ipcMain.handle("experts:state", () => expertsLib.state(workspaceDir()));
+ipcMain.handle("experts:save", (_event, payload = {}) => { const ws = workspaceDir(); const res = expertsLib.upsertExpert(ws, payload || {}); return { ok: true, expert: res.expert, ...expertsLib.state(ws) }; });
+ipcMain.handle("experts:delete", (_event, payload = {}) => { const ws = workspaceDir(); const res = expertsLib.deleteExpert(ws, String(payload.id || "")); return { ok: true, ...expertsLib.state(ws), ...res }; });
+ipcMain.handle("teams:save", (_event, payload = {}) => { const ws = workspaceDir(); const res = expertsLib.upsertTeam(ws, payload || {}); return { ok: true, team: res.team, ...expertsLib.state(ws) }; });
+ipcMain.handle("teams:delete", (_event, payload = {}) => { const ws = workspaceDir(); const res = expertsLib.deleteTeam(ws, String(payload.id || "")); return { ok: true, ...expertsLib.state(ws), ...res }; });
 ipcMain.handle("team:state", () => team.teamState(workspaceDir()));
 ipcMain.handle("team:member-add", (_event, payload) => team.addMember(workspaceDir(), payload || {}));
 ipcMain.handle("team:member-remove", (_event, id) => team.removeMember(workspaceDir(), String(id || "")));
@@ -1104,7 +1110,13 @@ async function dispatchTeamGoal(goal, options = {}) {
   teamDispatchRunning = true;
   const ws = workspaceDir(); const channelId = options.channelId || "";
   try {
-    const members = team.loadTeam(ws).members; const plan = teamRun.planGoal(text, members);
+    let members = null;
+    if (options.teamId) {
+      const st = expertsLib.state(ws); const selected = st.teams.find((t) => t.id === String(options.teamId));
+      if (selected) { const byId = new Map(st.experts.map((e) => [e.id, e])); members = selected.members.map((id) => { const e = byId.get(id) || { id, name: id, badge: "", desc: "", skills: [] }; return { id: e.id, name: e.name, role: e.badge || e.name, description: e.desc || "", skills: e.skills || [] }; }); }
+    }
+    if (!members || !members.length) members = team.loadTeam(ws).members;
+    const plan = teamRun.planGoal(text, members);
     const memberById = new Map(members.map((m) => [m.id, m]));
     const tasks = plan.map((p) => team.createTask(ws, { title: p.title, description: p.description, assignee: p.assignee, priority: "p2" }));
     team.postMessage(ws, { author: "lead", role: "团队负责人", text: "收到目标，派发 " + tasks.length + " 个任务：" + plan.map((t) => "@" + t.assignee).join(" ") });
@@ -1142,7 +1154,7 @@ async function dispatchTeamGoal(goal, options = {}) {
 ipcMain.handle("team:dispatch", async (_event, payload = {}) => {
   const goal = String(payload.goal || "").trim(); if (!goal) throw new Error("请输入团队目标");
   if (teamDispatchRunning) throw new Error("已有团队任务在执行，请稍后再试");
-  dispatchTeamGoal(goal).catch((error) => sendTeamDispatch({ phase: "error", error: String(error && error.message ? error.message : error) }));
+  dispatchTeamGoal(goal, { teamId: String(payload.teamId || "") }).catch((error) => sendTeamDispatch({ phase: "error", error: String(error && error.message ? error.message : error) }));
   return { ok: true, started: true };
 });
 

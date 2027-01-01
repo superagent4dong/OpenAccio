@@ -11,7 +11,7 @@
 | 2 | 账号/登录 | 阿里 OAuth、多账号切换、配额/计费 | `DEEPSEEK_API_KEY`（DSH provider）+ Accio Work OAuth PKCE 登录/token 刷新 + 阿里 OAuth | 🟡 | Accio 登录已实现但真实登录未完成（滑块）；无多账号切换/配额/计费 |
 | 3 | 模型切换 | 每 Agent 可选 Gemini/GPT-4o/Claude/Qwen 等（云端目录） | DSH 已配置的模型路由（DeepSeek / 兼容 provider） | 🟡 | 无云端模型目录与每 Agent 模型 UI |
 | 4 | 对话/会话 | 桌面聊天、搜索、跨设备观察、消息云同步 | DSH 会话（JSONL）+ headless/Web；**多会话并发** | 🟡 | 无跨设备/云同步；不同会话可同时运行 |
-| 5 | Agent 定制 | 角色/指令/能力集/头像/技能/插件绑定 | DSH Agent preset/指令 + 本仓库工具与提示词段 | 🟡 | 无可视化 Agent 编辑器 |
+| 5 | Agent 定制 | 角色/指令/能力集/头像/技能/插件绑定 | 专家页可视化增删改（名称/徽标/简介/技能/系统提示词）+ 专家团（成员/负责人/顺序或并行/团队指令）+ MCP 按 Agent 绑定 | 🟡 | 专家只影响提示词与 MCP 绑定，未接 DSH Agent preset/模型/工具权限 |
 | 6 | Agent 文件 | `agent-core/{SOUL,AGENTS,IDENTITY,MEMORY,USER,HEARTBEAT}.md` | DSH 指令/技能 + `MEMORY.md`（插件数据目录） | 🟡 | 未生成完整 agent-core 目录 |
 | 7 | Agent 团队 | Team Lead + 成员（≤10）、组聊、派发、共享任务板 | 团队页（名册/群聊/共享任务板/记忆）+ DSH `subagent`/`agent-team` + 自动派发（关键词拆解、顺序执行、汇总通知） | 🟡 | 自动派发已实现（规则拆解、顺序、需 API Key）；非模型规划/并发；真实执行未验证 |
 | 8 | 技能 Skills | 官方/本地/上传、市场目录、自动提取、更新/分享 | DSH skills + `.openaccio/skills` + 本地技能市场（安装/卸载示例技能） | 🟡 | 无远程市场、自动提取、分享与版本更新 |

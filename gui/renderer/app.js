@@ -112,7 +112,8 @@
 
   function avatarSvg(agentId, size) {
     const colors = { general: "#f08a24", lead: "#5b8def", sourcing: "#17a673", content: "#9254de", service: "#e06666" };
-    const bg = colors[agentId] || "#f08a24";
+    let bg = colors[agentId];
+    if (!bg) { const palette = ["#5b8def", "#17a673", "#9254de", "#e06666", "#f08a24", "#0ea5e9", "#d97706", "#10b981"]; let h = 0; for (const ch of String(agentId)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; bg = palette[h % palette.length]; }
     const s = size || 32;
     return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 64 64" aria-hidden="true"><rect x="3" y="3" width="58" height="58" rx="18" fill="' + bg + '"/><rect x="15" y="20" width="34" height="24" rx="9" fill="#ffffff" opacity=".94"/><circle cx="25" cy="31" r="3.2" fill="#263238"/><circle cx="39" cy="31" r="3.2" fill="#263238"/><path d="M28 38c2.4 2 5.6 2 8 0" stroke="#263238" stroke-width="2.2" fill="none" stroke-linecap="round"/><path d="M23 15l-5-4M41 15l5-4" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" opacity=".85"/></svg>';
   }
@@ -120,7 +121,7 @@
   const state = {
     version: "0.2.0",
     platform: "win32",
-    config: { apiKey: "", workspace: "", permission: "full", agent: "general", agentMode: "expert", totalTokens: 0, model: "auto" },
+    config: { apiKey: "", workspace: "", permission: "full", agent: "general", agentMode: "expert", totalTokens: 0, model: "auto", teamId: "" },
     runtime: { ready: false, kind: "missing" },
     workspaceInfo: { brandName: "", automations: [], artifacts: [], skills: [], stores: 0, tasks: 0, workspace: "" },
     sessions: [],
@@ -136,6 +137,7 @@
     thinkingSessions: new Map(),
     showAllSessions: false,
     sessionNotice: "",
+    experts: [], teams: [], expertDraft: null, teamDraft: null, expertsError: "", expertsNotice: "",
     mcpServers: [],
     mcpPolicy: { agents: {} },
     mcpNotice: "",
@@ -178,7 +180,9 @@
     if (d < 30) return d + "d";
     return Math.floor(d / 30) + "mo";
   }
-  function agentById(id) { return AGENTS.find((a) => a.id === id) || AGENTS[0]; }
+  function expertList() { return (state.experts && state.experts.length) ? state.experts : AGENTS; }
+  function currentTeam() { const list = state.teams || []; return list.find((t) => t.id === (state.config && state.config.teamId)) || list[0] || null; }
+  function agentById(id) { const list = expertList(); return list.find((a) => a.id === id) || list.find((a) => a.id === "general") || list[0]; }
   function currentSession() { return state.sessions.find((s) => s.id === state.currentSessionId) || null; }
   function isCurrentBusy() { return Boolean(state.currentSessionId && state.runningSessions.has(state.currentSessionId)); }
   function isSessionRunning(id) { return state.runningSessions.has(id); }
@@ -268,7 +272,7 @@
     return '<div class="composer"><textarea placeholder="给 ' + esc(agent.name) + ' 派活，它能胜任大部分日常任务。输入 “/” 唤起快捷选项 · 输入 “@” 引用文件">' + esc(state.draft) + '</textarea>' +
       '<div class="composer-bar">' +
         '<button class="icon-btn" data-action="new-task" title="新任务">' + icon("plus", 17) + '</button>' +
-        '<button class="chip agent-chip" data-action="nav" data-view="agents"><span class="mini-avatar">' + avatarSvg(agent.id, 20) + '</span><span>' + esc(agent.name) + '</span>' + icon("chevron", 11) + '</button>' +
+        '<button class="chip agent-chip" data-action="nav" data-view="agents"><span class="mini-avatar">' + avatarSvg(agent.id, 20) + '</span><span>' + esc(state.config.agentMode === "team" && currentTeam() ? "专家团 · " + currentTeam().name : agent.name) + '</span>' + icon("chevron", 11) + '</button>' +
         '<button class="chip" data-action="toggle-permission" title="点击切换权限">' + permissionLabel() + ' ' + icon("chevron", 11) + '</button>' +
         '<div class="spacer"></div>' +
         '<button class="chip" data-action="open-settings" title="模型由 DSH 配置决定">自动 ' + icon("chevron", 11) + '</button>' +
@@ -355,7 +359,36 @@
   function viewHtml() {
     if (state.view === "chat") return chatViewHtml();
     if (state.view === "agents") {
-      return '<div class="stage page">' + pageHead("专家", "选择一个专家来接手当前任务；专家团模式会先拆解再派发。") + '<div class="card-grid">' + AGENTS.map((a) => '<button class="card clickable" data-action="agent" data-id="' + a.id + '"><div class="row"><span class="mini-avatar" style="width:34px;height:34px;border-radius:10px">' + avatarSvg(a.id, 34) + '</span><div class="grow"><h3>' + esc(a.name) + '</h3><p>' + esc(a.desc) + '</p></div></div><div class="meta"><span class="pill">' + (state.config.agent === a.id ? "使用中" : "点击切换") + '</span></div></button>').join("") + '</div></div>';
+      const mode = state.config.agentMode === "team" ? "team" : "expert";
+      const exps = expertList(); const teams = state.teams || [];
+      const err = state.expertsError ? '<div class="alert">' + esc(state.expertsError) + '</div>' : "";
+      const note = state.expertsNotice ? '<div class="alert ok">' + esc(state.expertsNotice) + '</div>' : "";
+      let editor = "";
+      if (state.expertDraft) {
+        const d = state.expertDraft;
+        editor = '<div class="card" style="margin-bottom:12px"><h3>' + (d.isNew ? "新建专家" : "编辑专家") + '</h3><div class="row" style="gap:8px;flex-wrap:wrap"><input style="width:200px" data-field="expertDraft.name" value="' + esc(d.name || "") + '" placeholder="名称" /><input style="width:200px" data-field="expertDraft.badge" value="' + esc(d.badge || "") + '" placeholder="徽标/头衔（可选）" /></div><div class="field" style="margin-top:8px"><label>简介</label><input data-field="expertDraft.desc" value="' + esc(d.desc || "") + '" placeholder="一句话说明职责" /></div><div class="field"><label>技能（逗号分隔）</label><input data-field="expertDraft.skillsText" value="' + esc(d.skillsText || "") + '" placeholder="如：Listing, 关键词, 标题" /></div><div class="field"><label>系统提示词 / 角色指令</label><textarea rows="5" data-field="expertDraft.prompt" placeholder="这个专家的工作方式、输出要求、禁止事项">' + esc(d.prompt || "") + '</textarea></div><div class="row" style="margin-top:8px"><button class="btn small primary" data-action="expert-save">保存专家</button><button class="btn small" data-action="expert-cancel">取消</button>' + (d.builtin ? '<span class="hint">内置专家不可删除，可修改提示词与描述</span>' : '') + '</div></div>';
+      }
+      if (state.teamDraft) {
+        const d = state.teamDraft;
+        const leadOptions = exps.map(function (e) { return '<option value="' + esc(e.id) + '"' + (d.lead === e.id ? " selected" : "") + '>' + esc(e.name) + '</option>'; }).join("");
+        editor += '<div class="card" style="margin-bottom:12px"><h3>' + (d.isNew ? "新建专家团" : "编辑专家团") + '</h3><div class="row" style="gap:8px;flex-wrap:wrap"><input style="width:260px" data-field="teamDraft.name" value="' + esc(d.name || "") + '" placeholder="专家团名称" /><select data-field="teamDraft.lead" style="width:180px">' + leadOptions + '</select><select data-field="teamDraft.mode" style="width:150px"><option value="sequential"' + (d.mode === "parallel" ? "" : " selected") + '>顺序推进</option><option value="parallel"' + (d.mode === "parallel" ? " selected" : "") + '>并行拆分</option></select></div><div class="field" style="margin-top:8px"><label>简介</label><input data-field="teamDraft.description" value="' + esc(d.description || "") + '" placeholder="这个专家团负责什么" /></div><div class="field"><label>团队成员（负责人自动加入）</label><div class="row" style="gap:10px;flex-wrap:wrap">' + exps.map(function (e) { const checked = (d.members || []).indexOf(e.id) >= 0; return '<label class="hint"><input type="checkbox" data-team-member="' + esc(e.id) + '"' + (checked ? " checked" : "") + ' /> ' + esc(e.name) + '</label>'; }).join("") + '</div></div><div class="field"><label>团队指令（可选）</label><textarea rows="3" data-field="teamDraft.prompt" placeholder="协作方式、交付格式、禁止事项">' + esc(d.prompt || "") + '</textarea></div><div class="row" style="margin-top:8px"><button class="btn small primary" data-action="team-save">保存专家团</button><button class="btn small" data-action="team-cancel">取消</button></div></div>';
+      }
+      let body;
+      if (mode === "team") {
+        body = teams.length ? '<div class="card-grid">' + teams.map(function (t) {
+          const members = (t.members || []).map(function (id) { return agentById(id); });
+          const active = currentTeam() && currentTeam().id === t.id;
+          return '<div class="card" style="display:flex;flex-direction:column;gap:8px"><div class="row"><div class="grow"><h3>' + esc(t.name) + '</h3><p>' + esc(t.description || "") + '</p></div><span class="pill' + (active ? "" : " off") + '">' + (active ? "使用中" : "未使用") + '</span></div><div class="row" style="gap:4px;flex-wrap:wrap">' + members.map(function (m) { return '<span class="chip" style="font-size:11px">' + esc(m.name) + '</span>'; }).join("") + '</div><div class="hint">负责人：' + esc(agentById(t.lead).name) + ' · ' + (t.mode === "parallel" ? "并行拆分" : "顺序推进") + '</div><div class="row" style="gap:6px;flex-wrap:wrap;margin-top:4px"><button class="btn small primary" data-action="team-select" data-id="' + esc(t.id) + '"' + (active ? " disabled" : "") + '>' + (active ? "当前专家团" : "使用此专家团") + '</button><button class="btn small" data-action="team-edit" data-id="' + esc(t.id) + '">编辑</button><button class="btn small" data-action="team-delete" data-id="' + esc(t.id) + '">删除</button></div></div>';
+        }).join("") + '</div>' : '<div class="empty">还没有专家团</div>';
+      } else {
+        body = '<div class="card-grid">' + exps.map(function (a) {
+          const sel = state.config.agent === a.id;
+          return '<div class="card" style="display:flex;flex-direction:column;gap:8px"><div class="row"><span class="mini-avatar" style="width:34px;height:34px;border-radius:10px">' + avatarSvg(a.id, 34) + '</span><div class="grow"><h3>' + esc(a.name) + '</h3><p>' + esc(a.desc || "") + '</p></div></div>' + (Array.isArray(a.skills) && a.skills.length ? '<div class="hint">' + esc(a.skills.join(" · ")) + '</div>' : "") + (a.prompt ? '<div class="hint" style="opacity:.85">' + esc(String(a.prompt).slice(0, 60)) + '</div>' : "") + '<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:auto"><button class="btn small' + (sel ? "" : " primary") + '" data-action="agent" data-id="' + esc(a.id) + '"' + (sel ? " disabled" : "") + '>' + (sel ? "使用中" : "使用此专家") + '</button><button class="btn small" data-action="expert-edit" data-id="' + esc(a.id) + '">编辑</button>' + (a.builtin ? '<span class="pill off">内置</span>' : '<button class="btn small" data-action="expert-delete" data-id="' + esc(a.id) + '">删除</button>') + '</div></div>';
+        }).join("") + '</div>';
+      }
+      return '<div class="stage page">' + pageHead("专家与专家团", "选择专家或专家团接手任务；可自定义专家提示词与专家团成员。专家团模式会把团队名册与协作方式注入对话。") + err + note +
+        '<div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:10px"><button class="btn small' + (mode === "expert" ? " primary" : "") + '" data-action="mode" data-mode="expert">专家</button><button class="btn small' + (mode === "team" ? " primary" : "") + '" data-action="mode" data-mode="team">专家团</button><div class="spacer"></div>' + (mode === "team" ? '<button class="btn small primary" data-action="team-new">新建专家团</button>' : '<button class="btn small primary" data-action="expert-new">新建专家</button>') + '</div>' +
+        editor + body + '</div>';
     }
     if (state.view === "plugins") {
       const caps = [
@@ -403,7 +436,7 @@
       const policyAgents = state.mcpPolicy && state.mcpPolicy.agents ? state.mcpPolicy.agents : {};
       const policyCard = '<div class="card" style="margin-top:14px"><h3>MCP 按 Agent 绑定与工具白名单</h3><div class="hint">未勾选“限制”的 Agent 默认可用全部已启用 MCP。限制后只挂载勾选的 MCP；工具白名单填 JSON：{"mcp-serverId":["toolA"]}（仅 stdio 服务支持工具级白名单，留空表示该服务全部工具）。保存后在下一轮对话生效。</div>' +
         (mcp.length === 0 ? '<div class="hint" style="margin-top:6px">请先添加 MCP 连接器。</div>' :
-          AGENTS.map(function (a) {
+          expertList().map(function (a) {
             const entry = policyAgents[a.id] || { servers: [], allowTools: {} };
             const restricted = Object.prototype.hasOwnProperty.call(policyAgents, a.id);
             return '<div class="card" style="margin-top:8px;background:#fbfcfa"><div class="row"><div class="grow"><b>' + esc(a.name) + '</b> <span class="hint">' + esc(a.id) + ' · ' + (restricted ? "已限制" : "默认全部") + '</span></div><label class="hint"><input type="checkbox" data-mcp-restrict="' + esc(a.id) + '"' + (restricted ? " checked" : "") + ' /> 限制</label></div><div class="row" style="gap:10px;flex-wrap:wrap;margin-top:6px">' + mcp.map(function (s) { const checked = restricted && (entry.servers || []).indexOf(s.id) >= 0; return '<label class="hint"><input type="checkbox" data-mcp-agent="' + esc(a.id) + '" data-mcp-server="' + esc(s.id) + '"' + (checked ? " checked" : "") + ' /> ' + esc(s.name) + '</label>'; }).join("") + '</div><textarea rows="2" style="margin-top:6px" data-mcp-allow="' + esc(a.id) + '" placeholder="JSON：{&quot;mcp-xxx&quot;:[&quot;toolA&quot;]}">' + esc(JSON.stringify(entry.allowTools || {})) + '</textarea></div>';
@@ -732,8 +765,20 @@
 
   function buildRolePrompt(agent, mode) {
     const parts = [];
-    if (mode === "team") parts.push("以专家团协作模式工作：先拆解任务并创建任务卡，再按角色推进；需要时使用子智能体。");
-    if (agent.id === "lead") parts.push("你现在是团队负责人（Team Lead），先读取业务档案与任务板，再拆解与派发任务。");
+    if (mode === "team") {
+      const team = currentTeam();
+      if (team) {
+        const members = (team.members || []).map(function (id) { const m = agentById(id); return m.name + "（" + (m.badge || m.id) + "）"; });
+        parts.push("你现在是专家团「" + team.name + "」的协作负责人（当前角色：" + agent.name + "），负责拆解任务、派发与汇总。");
+        parts.push("团队成员：" + members.join("、") + "；协作方式：" + (team.mode === "parallel" ? "先并行拆分各自产出，再统一汇总" : "按顺序推进，前一步结论作为后一步输入") + "。");
+        if (team.description) parts.push("团队目标：" + team.description + "。");
+        if (String(team.prompt || "").trim()) parts.push("团队指令：" + String(team.prompt).trim());
+      }
+      parts.push("以专家团协作模式工作：先拆解任务并创建任务卡，再按角色推进；需要时使用子智能体。");
+    }
+    const custom = String(agent.prompt || "").trim();
+    if (custom) parts.push(custom);
+    else if (agent.id === "lead") parts.push("你现在是团队负责人（Team Lead），先读取业务档案与任务板，再拆解与派发任务。");
     else if (agent.id === "sourcing") parts.push("你现在是选品专家，优先使用 accio_product_score 与 accio_supplier_compare 工具。");
     else if (agent.id === "content") parts.push("你现在是内容与上架专家，优先使用 accio_listing_draft 工具，不编造商品参数。");
     else if (agent.id === "service") parts.push("你现在是客服与运营专家，先查看任务板与档案，再给出可执行动作。");
@@ -977,6 +1022,14 @@
       if (api.marketRemoteState) { const rs = await api.marketRemoteState(); state.market.remoteUrl = (rs && rs.indexUrl) || state.market.remoteUrl; state.market.remoteInstalled = (rs && rs.installed) || state.market.remoteInstalled; }
     } catch (error) { state.market.error = String(error && error.message ? error.message : error); }
   }
+  async function loadExperts() {
+    try {
+      const st = await api.expertsState();
+      state.experts = (st && st.experts) || []; state.teams = (st && st.teams) || [];
+      if (!state.teams.some(function (t) { return t.id === state.config.teamId; })) { const first = state.teams[0]; if (first) state.config.teamId = first.id; }
+      state.expertsError = "";
+    } catch (error) { state.expertsError = String(error && error.message ? error.message : error); }
+  }
   async function loadChannels() {
     try { if (api.channelsList) state.channels.list = (await api.channelsList()) || []; state.channels.error = ""; } catch (error) { state.channels.error = String(error && error.message ? error.message : error); }
   }
@@ -1193,7 +1246,65 @@
       render(); return;
     }
     if (action === "toggle-sessions") { state.showAllSessions = !state.showAllSessions; render(); return; }
-    if (action === "mode") { await saveConfig({ agentMode: el.dataset.mode }); render(); return; }
+    if (action === "expert-new") { state.expertDraft = { isNew: true, id: "", name: "", badge: "", desc: "", prompt: "", skillsText: "" }; state.teamDraft = null; state.expertsNotice = ""; render(); return; }
+    if (action === "expert-edit") { const e = expertList().find(function (x) { return x.id === el.dataset.id; }); if (e) { state.expertDraft = { isNew: false, id: e.id, name: e.name, badge: e.badge || "", desc: e.desc || "", prompt: e.prompt || "", skillsText: (e.skills || []).join(", "), builtin: Boolean(e.builtin) }; state.teamDraft = null; state.expertsNotice = ""; render(); } return; }
+    if (action === "expert-cancel") { state.expertDraft = null; render(); return; }
+    if (action === "expert-save") {
+      try {
+        const d = state.expertDraft; if (!d) return;
+        const payload = { name: d.name, badge: d.badge, desc: d.desc, prompt: d.prompt, skills: d.skillsText };
+        if (!d.isNew) payload.id = d.id;
+        const res = await api.expertsSave(payload);
+        state.experts = res.experts || state.experts; state.teams = res.teams || state.teams; state.expertDraft = null; state.expertsNotice = "专家已保存"; state.expertsError = "";
+      } catch (e) { state.expertsError = "保存专家失败：" + String(e && e.message ? e.message : e); }
+      render(); return;
+    }
+    if (action === "expert-delete") {
+      try {
+        if (typeof window.confirm === "function" && !window.confirm("删除这个专家？它在专家团中的成员资格也会被移除。")) return;
+        const id = el.dataset.id; const res = await api.expertsDelete({ id: id });
+        state.experts = res.experts || state.experts; state.teams = res.teams || state.teams;
+        if (state.config.agent === id) { state.config.agent = "general"; await saveConfig({ agent: "general" }); }
+        state.expertsNotice = "专家已删除"; state.expertsError = "";
+      } catch (e) { state.expertsError = "删除专家失败：" + String(e && e.message ? e.message : e); }
+      render(); return;
+    }
+    if (action === "team-new") { state.teamDraft = { isNew: true, id: "", name: "", description: "", lead: "lead", mode: "sequential", prompt: "", members: ["lead"] }; state.expertDraft = null; state.expertsNotice = ""; render(); return; }
+    if (action === "team-edit") { const t = (state.teams || []).find(function (x) { return x.id === el.dataset.id; }); if (t) { state.teamDraft = { isNew: false, id: t.id, name: t.name, description: t.description || "", lead: t.lead || "lead", mode: t.mode || "sequential", prompt: t.prompt || "", members: (t.members || []).slice() }; state.expertDraft = null; state.expertsNotice = ""; render(); } return; }
+    if (action === "team-cancel") { state.teamDraft = null; render(); return; }
+    if (action === "team-save") {
+      try {
+        const d = state.teamDraft; if (!d) return;
+        const members = Array.from(document.querySelectorAll("[data-team-member]:checked")).map(function (x) { return x.dataset.teamMember; });
+        const payload = { name: d.name, description: d.description, lead: d.lead, mode: d.mode, prompt: d.prompt, members: members };
+        if (!d.isNew) payload.id = d.id;
+        const res = await api.teamsSave(payload);
+        state.teams = res.teams || state.teams; state.experts = res.experts || state.experts; state.teamDraft = null; state.expertsNotice = "专家团已保存"; state.expertsError = "";
+        if (!state.config.teamId || !state.teams.some(function (x) { return x.id === state.config.teamId; })) { const t = (res.team && res.team.id ? state.teams.find(function (x) { return x.id === res.team.id; }) : null) || state.teams[0]; if (t) await saveConfig({ teamId: t.id }); }
+      } catch (e) { state.expertsError = "保存专家团失败：" + String(e && e.message ? e.message : e); }
+      render(); return;
+    }
+    if (action === "team-delete") {
+      try {
+        if (typeof window.confirm === "function" && !window.confirm("删除这个专家团？")) return;
+        const id = el.dataset.id; const res = await api.teamsDelete({ id: id });
+        state.teams = res.teams || state.teams;
+        if (state.config.teamId === id) { const t = state.teams[0]; await saveConfig({ teamId: t ? t.id : "" }); }
+        state.expertsNotice = "专家团已删除"; state.expertsError = "";
+      } catch (e) { state.expertsError = "删除专家团失败：" + String(e && e.message ? e.message : e); }
+      render(); return;
+    }
+    if (action === "team-select") {
+      try { await saveConfig({ teamId: el.dataset.id, agentMode: "team" }); state.expertsNotice = "已切换到专家团：" + ((state.teams.find(function (t) { return t.id === el.dataset.id; }) || {}).name || el.dataset.id); state.expertsError = ""; }
+      catch (e) { state.expertsError = String(e && e.message ? e.message : e); }
+      render(); return;
+    }
+    if (action === "mode") {
+      const mode = el.dataset.mode === "team" ? "team" : "expert";
+      await saveConfig({ agentMode: mode });
+      if (mode === "team" && (!state.config.teamId || !state.teams.some(function (t) { return t.id === state.config.teamId; }))) { const t = state.teams[0]; if (t) await saveConfig({ teamId: t.id }); }
+      state.view = "agents"; state.expertDraft = null; state.teamDraft = null; render(); return;
+    }
     if (action === "tab") { state.activeTab = el.dataset.tab; render(); return; }
     if (action === "agent") {
       await saveConfig({ agent: el.dataset.id });
@@ -1458,7 +1569,7 @@
     if (action === "mcp-policy-save") {
       try {
         const agents = {};
-        for (const a of AGENTS) {
+        for (const a of expertList()) {
           const restrictEl = document.querySelector('[data-mcp-restrict="' + a.id + '"]');
           if (!restrictEl || !restrictEl.checked) continue;
           const servers = Array.from(document.querySelectorAll('[data-mcp-agent="' + a.id + '"]:checked')).map(function (x) { return x.dataset.mcpServer; });
@@ -1590,7 +1701,7 @@
       return;
     }
     if (action === "team-dispatch") {
-      try { const goal = String(state.team.goal || "").trim(); if (!goal) throw new Error("请输入团队目标"); await api.teamDispatch({ goal: goal }); state.team.notice = "已派发，正在后台执行"; state.team.error = ""; }
+      try { const goal = String(state.team.goal || "").trim(); if (!goal) throw new Error("请输入团队目标"); await api.teamDispatch({ goal: goal, teamId: state.config.teamId || "" }); state.team.notice = "已派发，正在后台执行"; state.team.error = ""; }
       catch (error) { state.team.error = "派发失败：" + String(error && error.message ? error.message : error); }
       render(); return;
     }
@@ -1686,6 +1797,8 @@
     if (t.dataset && t.dataset.field && t.dataset.field.indexOf("media.") === 0) { setDeep(state.media, t.dataset.field.slice(6).split("."), t.value); return; }
     if (t.dataset && t.dataset.field && t.dataset.field.indexOf("market.") === 0) { setDeep(state.market, t.dataset.field.slice(7).split("."), t.value); return; }
     if (t.dataset && t.dataset.field && t.dataset.field.indexOf("channels.") === 0) { setDeep(state.channels, t.dataset.field.slice(9).split("."), t.value); return; }
+    if (t.dataset && t.dataset.field && t.dataset.field.indexOf("expertDraft.") === 0) { if (state.expertDraft) setDeep(state.expertDraft, t.dataset.field.slice(12).split("."), t.value); return; }
+    if (t.dataset && t.dataset.field && t.dataset.field.indexOf("teamDraft.") === 0) { if (state.teamDraft) setDeep(state.teamDraft, t.dataset.field.slice(10).split("."), t.value); return; }
     if (t.dataset && t.dataset.field === "confirm.text") { if (state.confirm) state.confirm.text = t.value; return; }
     if (t.dataset && t.dataset.field === "apiKey") state.config.apiKey = t.value;
     if (t.dataset && t.dataset.field === "workspace") state.config.workspace = t.value;
@@ -1710,6 +1823,8 @@
     if (t.dataset && t.dataset.field && t.dataset.field.indexOf("media.") === 0) { setDeep(state.media, t.dataset.field.slice(6).split("."), t.value); return; }
     if (t.dataset && t.dataset.field && t.dataset.field.indexOf("market.") === 0) { setDeep(state.market, t.dataset.field.slice(7).split("."), t.value); return; }
     if (t.dataset && t.dataset.field && t.dataset.field.indexOf("channels.") === 0) { setDeep(state.channels, t.dataset.field.slice(9).split("."), t.value); return; }
+    if (t.dataset && t.dataset.field && t.dataset.field.indexOf("expertDraft.") === 0) { if (state.expertDraft) setDeep(state.expertDraft, t.dataset.field.slice(12).split("."), t.value); return; }
+    if (t.dataset && t.dataset.field && t.dataset.field.indexOf("teamDraft.") === 0) { if (state.teamDraft) setDeep(state.teamDraft, t.dataset.field.slice(10).split("."), t.value); return; }
     if (t.dataset && t.dataset.field === "mcp.transport") { render(); }
   });
   document.addEventListener("keydown", function (event) {
@@ -1739,6 +1854,7 @@
       const sorted = [...state.sessions].sort((a, b) => Date.parse(b.updatedAt || 0) - Date.parse(a.updatedAt || 0));
       state.currentSessionId = (sorted.find((s) => (s.messages || []).length === 0) || sorted[0]).id;
     }
+    await loadExperts();
     if (!state.config.apiKey || !state.runtime.ready) { state.modal = "setup"; }
     render();
     loadAccioWorkStatus().then(function () { render(); }).catch(function () {});
@@ -1756,6 +1872,15 @@
     const mockTeam = { members: [{ id: "lead", name: "Team Lead", role: "团队负责人", description: "统筹" }, { id: "content", name: "Content", role: "内容与 Listing", description: "文案" }], messages: [{ id: "m1", author: "lead", role: "团队", text: "欢迎使用团队群聊", at: iso, tags: [] }], tasks: [{ id: "t1", title: "优化主图", status: "todo", priority: "p2", assignee: "content", description: "示例任务" }], memory: [{ id: "1", at: iso, tags: ["demo"], text: "示例长期记忆" }] };
     const mockAccio = { loggedIn: false, user: null, expiresAt: 0, gateway: { available: false, reason: "预览模式无本地 Accio 网关" } };
     const mockMedia = { templates: [{ id: "main-white", name: "主图 · 白底", kind: "image", prompt: "Professional e-commerce product photo of {product}, pure white background, soft studio lighting", aspectRatio: "1:1", resolution: "2K" }], assets: [] };
+    const mockExperts = [
+      { id: "general", name: "国际站生意助手", badge: "国际站生意助手", desc: "通用电商任务：选品、运营、客服、数据整理", prompt: "", skills: [], builtin: true },
+      { id: "lead", name: "团队负责人", badge: "团队负责人", desc: "拆解任务、创建任务卡、指挥专家团协作", prompt: "", skills: [], builtin: true },
+      { id: "sourcing", name: "选品专家", badge: "选品专家", desc: "商品评分、供应商对比、选品结论", prompt: "", skills: [], builtin: true },
+      { id: "content", name: "内容与上架专家", badge: "内容与上架专家", desc: "Listing 草稿、卖点提炼、关键词", prompt: "", skills: [], builtin: true },
+      { id: "service", name: "客服与运营专家", badge: "客服与运营专家", desc: "任务跟进、店铺检查、日常简报", prompt: "", skills: [], builtin: true },
+    ];
+    const mockTeams = [{ id: "team-full", name: "国际站全链路专家团", description: "负责人统筹，内容、选品、客服协作推进上架与运营任务", lead: "lead", members: ["lead", "content", "sourcing", "service"], mode: "sequential", prompt: "" }];
+    const mockConfig = { apiKey: "sk-preview", workspace: "C:\\Users\\Demo\\Documents\\OpenAccio", permission: "full", agent: "general", agentMode: "expert", totalTokens: 3500, model: "auto", teamId: "" };
     const mockMarket = { skills: [{ id: "listing-optimizer", name: "Alibaba Listing Optimizer", description: "优化标题与详情", installed: false }], mcp: [{ id: "sbroenne-windows", name: "sbroenne Windows MCP", action: "sbroenne", description: "桌面自动化", installed: false }], connectors: [{ id: "alibaba", name: "阿里国际站（ICBU）", status: "implemented", note: "在连接器页配置" }, { id: "shopify", name: "Shopify", status: "config", note: "仅配置/测试", fields: [{ key: "shopDomain", label: "店铺域名" }], config: {} }, { id: "amazon", name: "Amazon Seller", status: "planned", note: "规划中", fields: [{ key: "sellerId", label: "Seller ID" }], config: {} }] };
     const mockDashboard = { syncedAt: iso, products: 3, orders: 0, drafts: 1, published: 0, queuePending: 1, queueFailed: 0, errors: [], auditCount: 0, recentAudit: [], recentDrafts: mockDrafts, recentProducts: [{ id: "1001", title: "Mock Product", status: "approved" }], recentOrders: [] };
     const demo = { sessions: [
@@ -1770,14 +1895,14 @@
     return {
       init: async () => ({
         version: "0.4.0", platform: "win32",
-        config: { apiKey: "sk-preview", workspace: "C:\\Users\\Demo\\Documents\\OpenAccio", permission: "full", agent: "general", agentMode: "expert", totalTokens: 3500, model: "auto" },
+        config: mockConfig,
         runtime: { ready: true, kind: "mock" },
         workspaceInfo: { brandName: "Dongguan Jiaxi Office", workspace: "C:\\Users\\Demo\\Documents\\OpenAccio", automations: [{ id: "a1", name: "Icbu 经营数据采集", schedule: { kind: "daily", time: "09:00" }, enabled: true, nextRunAt: "2026-12-31T01:00:00.000Z", runCount: 3 }], artifacts: [{ name: "note-1.md", title: "选品结论", preview: "# 选品结论\n\n咖啡杯机会评分 78" }], skills: [], stores: 2, tasks: 3 },
         sessions: demo,
         mcpServers: [{ id: "mcp-filesystem", name: "filesystem", transport: "stdio", command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", "C:\\workspace"], env: {}, cwd: "", url: "", headers: {}, enabled: true }],
         alibaba: { configured: true, authorized: true, appKey: "demo…key", redirectUri: "http://127.0.0.1:4317/oauth/alibaba/callback", apiBase: "https://open-api.alibaba.com/rest", syncBase: "https://open-api.alibaba.com/sync", authBase: "https://open-api.alibaba.com/oauth/authorize", account: "demo-store", sellerId: "123456", expiresAt: Date.now() + 86400000, hasRefreshToken: true, callbackMode: "local" },
       }),
-      setConfig: async (patch) => ({ config: { apiKey: "sk-preview", workspace: "C:\\Users\\Demo\\Documents\\OpenAccio", permission: "full", agent: "general", agentMode: "expert", totalTokens: 3500, ...patch }, workspaceInfo: null }),
+      setConfig: async (patch) => { Object.assign(mockConfig, patch || {}); return { config: mockConfig, workspaceInfo: null }; },
       saveSessions: async () => ({ ok: true }),
       deleteSession: async (payload) => ({ ok: true, id: payload && payload.id, memorySaved: true, memoryFile: "preview-memory" }),
       workspaceInfo: async () => ({ brandName: "Dongguan Jiaxi Office", workspace: "C:\\Users\\Demo\\Documents\\OpenAccio", automations: [], artifacts: [{ name: "note-1.md", title: "选品结论", preview: "# 选品结论" }], skills: [{ id: "merchant-daily-brief", name: "merchant-daily-brief", description: "店铺每日简报" }], stores: 2, tasks: 3 }),
@@ -1801,6 +1926,11 @@
       updateInstall: async () => ({ ok: false, error: "预览模式不可安装" }),
       updateStatus: async () => ({ currentVersion: "0.4.0", downloaded: false }),
       mcpTest: async () => ({ ok: true, tools: ["ui_screenshot", "ui_click"] }),
+      expertsState: async () => ({ experts: mockExperts.slice(), teams: mockTeams.slice() }),
+      expertsSave: async (payload) => { const id = (payload && payload.id) || ("x-" + Date.now().toString(36)); const ex = { id: id, name: (payload && payload.name) || "未命名专家", badge: (payload && payload.badge) || (payload && payload.name) || "专家", desc: (payload && payload.desc) || "", prompt: (payload && payload.prompt) || "", skills: Array.isArray(payload && payload.skills) ? payload.skills : String((payload && payload.skills) || "").split(/[,，]/).map(function (s) { return s.trim(); }).filter(Boolean), builtin: Boolean((mockExperts.find(function (e) { return e.id === id; }) || {}).builtin) }; const i = mockExperts.findIndex(function (e) { return e.id === id; }); if (i >= 0) mockExperts[i] = ex; else mockExperts.push(ex); return { ok: true, expert: ex, experts: mockExperts.slice(), teams: mockTeams.slice() }; },
+      expertsDelete: async (payload) => { const i = mockExperts.findIndex(function (e) { return e.id === (payload && payload.id); }); if (i >= 0 && !mockExperts[i].builtin) mockExperts.splice(i, 1); mockTeams.forEach(function (t) { t.members = (t.members || []).filter(function (x) { return x !== (payload && payload.id); }); }); return { ok: true, experts: mockExperts.slice(), teams: mockTeams.slice() }; },
+      teamsSave: async (payload) => { const id = (payload && payload.id) || ("team-" + Date.now().toString(36)); const lead = (payload && payload.lead) || "lead"; const members = Array.isArray(payload && payload.members) ? payload.members.slice() : []; if (members.indexOf(lead) < 0) members.unshift(lead); const tm = { id: id, name: (payload && payload.name) || "未命名专家团", description: (payload && payload.description) || "", lead: lead, members: members, mode: (payload && payload.mode) === "parallel" ? "parallel" : "sequential", prompt: (payload && payload.prompt) || "" }; const i = mockTeams.findIndex(function (t) { return t.id === id; }); if (i >= 0) mockTeams[i] = tm; else mockTeams.push(tm); return { ok: true, team: tm, experts: mockExperts.slice(), teams: mockTeams.slice() }; },
+      teamsDelete: async (payload) => { const i = mockTeams.findIndex(function (t) { return t.id === (payload && payload.id); }); if (i >= 0) mockTeams.splice(i, 1); return { ok: true, experts: mockExperts.slice(), teams: mockTeams.slice() }; },
       teamDispatch: async () => { setTimeout(function () { listeners.team.forEach(function (fn) { fn({ phase: "plan", goal: "预览", tasks: [{ id: "t1", assignee: "content" }, { id: "t2", assignee: "lead" }] }); }); }, 150); setTimeout(function () { listeners.team.forEach(function (fn) { fn({ phase: "complete", summary: "预览：团队任务执行完成（mock）" }); }); }, 800); return { ok: true, started: true }; },
       onTeamDispatch: (cb) => listeners.team.push(cb),
       channelsList: async () => [],
