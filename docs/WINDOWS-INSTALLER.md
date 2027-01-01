@@ -76,6 +76,8 @@ signtool verify /pa /all release\OpenAccio-Setup-0.6.0-x64.exe
 
 ## 4. 自动更新
 
+> v0.7.0 修复：`apply-update.cmd` 改为纯 ASCII，安装目录/来源目录/备份目录通过环境变量传入（Unicode 安全）；安装目录在点“重启更新”时从 `process.execPath` 重新计算并校验 exe，替换失败自动回滚并写 `apply-update.log`。修复前若把程序目录从 `OneDrive\Lb\…` 移到 `OneDrive\桌面\…`，更新会报“找不到文件 …\OpenAccio.exe”。修复已通过 `test/updates.mjs` 与静态检查，**尚未在 Windows 真机实跑**。
+
 - 检查 GitHub Releases，比较 semver；下载资产与 `.sha256`；校验通过才允许安装。
 - 安装前把当前安装目录备份到 `%APPDATA%\OpenAccio\updates\<version>\backup`；替换失败时自动回滚。
 - 安装批处理等待旧进程退出后替换并重启；失败时保留旧版本文件。

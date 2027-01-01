@@ -1,4 +1,4 @@
-# OpenAccio 兼容性矩阵（v0.6.0）
+# OpenAccio 兼容性矩阵（v0.7.0）
 
 > 开发/构建环境：Linux x64（本机）；目标运行环境：Windows 10/11 x64。
 > “已验证”指本机真实执行；“代码支持”指已实现但未在对应真机跑过。
@@ -46,6 +46,13 @@
 | 模板库 / 素材库 | 已测试 | JSON 模板、`.openaccio/media/` 素材、保存/列表/变量替换 |
 | 生成→选择→上传图片银行→Schema 主图 | 代码支持；真实上传未验证 | 预览 mock 全链路通过；真实上传需重新授权阿里；详情图未自动回填 |
 | Windows CI | 已添加，未运行 | `.github/workflows/windows.yml`：测试、打包、安装器、可选签名、静默安装/卸载 |
+| 自动更新（v0.7.0 修复） | 单测/静态检查通过；Windows 真机未验证 | ASCII 批处理 + 环境变量路径 + 运行期安装目录 + 校验/回滚；`test/updates.mjs` 断言 |
+| 会话删除 + 记忆归档 | 已测试 | 摘要写 MEMORY.md；tags 解析修复；预览 CDP 验证 |
+| 远程插件/技能市场 | 已测试（本地 HTTP 索引） | 安装/更新/卸载/SHA-256/路径校验；真实 GitHub raw URL 未验证 |
+| MCP 按 Agent 绑定 + 白名单 | 已测试 | 每 Agent profile（`openaccio-<agent>`）经 DSH `--dump-config` 验证；代理真实进程测试；streamable-http 无工具级白名单 |
+| Shopify Admin API / WooCommerce REST | 客户端已测试（mock 服务器） | 真实店铺未验证；token 加密存储 |
+| 消息渠道（Telegram/Discord/飞书/钉钉/企微） | 请求构造/响应检查已测试 | 真实 webhook 未验证；仅 Telegram 入站 |
+| 团队多 Agent 自动派发 | 拆解规则已测试；真实执行未验证 | 顺序执行，需要 API Key/运行时；预览 CDP 事件通过 |
 
 ## 已知不兼容/未验证
 
@@ -56,4 +63,7 @@
 - Accio 登录页对 4098+ 回调端口的接受情况未验证（Accio Work 自身占用 4097）。
 - Accio 图片/视频真实返回结构、错误码、模型目录未在真实 token 下验证。
 - 本地网关 seller tools 的工具名/参数与实际可用性依赖 Accio Work 版本（0.44.2 分析）。
+- 远程市场索引需网络；插件包不注入 DSH 插件加载器。
+- 团队派发与 Telegram 入站需要真实 API Key、运行时与网络。
+- 自动更新修复尚未在 Windows 真机实跑。
 

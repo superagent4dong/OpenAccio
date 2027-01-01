@@ -111,13 +111,25 @@ function saveMcpServers(userData, servers) {
   return normalized;
 }
 
-/** 生成 DSH profile patch（JSON 是合法 YAML）。 */
-function buildProfilePatch(servers) {
+/** 生成 DSH profile patch（JSON 是合法 YAML）。
+ * options.allowTools: { [serverId]: ["工具名", ...] }。非空的 stdio 服务会通过 mcp-proxy.cjs 启动，
+ * 由代理过滤 tools/list 并拒绝白名单外的 tools/call；streamable-http 服务不支持工具级白名单（仅按 Agent 绑定）。
+ * options.proxy: { nodeExe, scriptPath }。 */
+function buildProfilePatch(servers, options = {}) {
   const rows = [];
+  const allowTools = options.allowTools && typeof options.allowTools === "object" ? options.allowTools : {};
+  const proxy = options.proxy || null;
   for (const server of normalizeMcpServers(servers)) {
     if (!server.enabled) continue;
     const config = { serverName: server.name, transport: server.transport, failOnStartupError: false };
-    if (server.transport === "stdio") {
+    const allowed = Array.isArray(allowTools[server.id]) ? allowTools[server.id].filter((t) => typeof t === "string" && t.trim() !== "") : [];
+    if (server.transport === "stdio" && allowed.length > 0 && proxy && proxy.scriptPath) {
+      // 白名单代理：把真实命令/参数/环境交给 mcp-proxy.cjs，由它过滤工具列表与调用。
+      const target = { command: server.command, args: server.args, env: server.env, cwd: server.cwd, allow: allowed };
+      config.command = proxy.nodeExe || "node";
+      config.args = [proxy.scriptPath];
+      config.env = { OPENACCIO_MCP_PROXY: JSON.stringify(target) };
+    } else if (server.transport === "stdio") {
       config.command = server.command;
       if (server.args.length > 0) config.args = server.args;
       if (Object.keys(server.env).length > 0) config.env = server.env;
@@ -131,22 +143,23 @@ function buildProfilePatch(servers) {
   return rows.length > 0 ? [{ insert: rows }] : [];
 }
 /** 把 OpenAccio 包复制进 DSH profile，返回 profile 目录。 */
-function ensureProfile({ bundleSrc, dshHome, mcpServers = [] }) {
-  const profileDir = path.join(dshHome, "profiles", "openaccio");
+function ensureProfile({ bundleSrc, dshHome, mcpServers = [], profileName = "openaccio", allowTools = {}, proxy = null }) {
+  const safeName = /^[a-z0-9][a-z0-9-]{1,40}$/.test(String(profileName || "")) ? String(profileName) : "openaccio";
+  const profileDir = path.join(dshHome, "profiles", safeName);
   const dest = path.join(profileDir, "node_modules", "openaccio");
   ensureDir(path.join(profileDir, "node_modules"));
   fs.rmSync(dest, { recursive: true, force: true });
   fs.cpSync(bundleSrc, dest, { recursive: true });
   const pkgPath = path.join(profileDir, "package.json");
   const pkg = {
-    name: "dsh-profile-openaccio",
+    name: "dsh-profile-" + safeName,
     private: true,
     dependencies: {},
     dsh: { profile: { bundles: ["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-headless", "openaccio"] } },
   };
   writeJson(pkgPath, pkg);
   const patch = path.join(profileDir, "cordis.patch.yml");
-  fs.writeFileSync(patch, JSON.stringify(buildProfilePatch(mcpServers), null, 2) + "\n", "utf8");
+  fs.writeFileSync(patch, JSON.stringify(buildProfilePatch(mcpServers, { allowTools, proxy }), null, 2) + "\n", "utf8");
   return profileDir;
 }
 

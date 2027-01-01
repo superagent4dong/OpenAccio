@@ -1,0 +1,54 @@
+{
+  "version": "1",
+  "updatedAt": "2027-01-01",
+  "notes": "OpenAccio 默认远程市场索引；可在界面填写自定义 index URL。",
+  "skills": [
+    {
+      "id": "listing-optimizer",
+      "name": "Alibaba Listing Optimizer",
+      "version": "1.1.0",
+      "description": "按类目 Schema 优化标题、关键词与详情结构",
+      "tags": [
+        "listing",
+        "alibaba"
+      ],
+      "content": "---\nname: Alibaba Listing Optimizer\ndescription: 优化阿里国际站商品标题、关键词与详情结构\n---\n\n# Alibaba Listing Optimizer\n\n1. 先读取类目 Schema 与必填属性。\n2. 用真实产品事实生成标题（<=128 字符），不编造认证、销量或价格。\n3. 输出：标题、关键词、5 条卖点、详情模块大纲、缺失必填项。\n4. 生成 XML 前先做本地校验；默认只创建草稿，不直接发布。"
+    },
+    {
+      "id": "weekly-store-report",
+      "name": "Weekly Store Report",
+      "version": "1.0.1",
+      "description": "汇总商品、订单、队列与审核状态，生成周报",
+      "tags": [
+        "report"
+      ],
+      "content": "---\nname: Weekly Store Report\ndescription: 汇总店铺数据并输出周报\n---\n\n# Weekly Store Report\n\n1. 读取商品、订单、草稿、队列与审计记录。\n2. 标注数据源异常与缺失，不用 0 代替未知。\n3. 输出：本周变化、Top 商品、订单状态、失败队列、下周行动。\n4. 报告保存到资料库，不包含账号、Cookie 或密钥。"
+    },
+    {
+      "id": "inquiry-followup",
+      "name": "Inquiry Follow-up",
+      "version": "1.0.0",
+      "description": "按询盘阶段生成跟进计划与回复草稿",
+      "tags": [
+        "service"
+      ],
+      "content": "---\nname: Inquiry Follow-up\ndescription: 询盘分级、跟进与回复草稿\n---\n\n# Inquiry Follow-up\n\n1. 按买家问题、数量、国家与时效分级。\n2. 回复草稿必须引用真实报价/交期/MOQ；缺失信息标注待确认。\n3. 输出：优先级、下一步动作、回复草稿、风险提示。"
+    }
+  ],
+  "plugins": [
+    {
+      "id": "openaccio-listing-pack",
+      "name": "OpenAccio Listing 提示词包",
+      "version": "1.0.0",
+      "description": "工作区插件包：Listing 提示词模板与检查清单（不自动注入 DSH 插件加载器）",
+      "tags": [
+        "prompts"
+      ],
+      "files": {
+        "plugin.json": "{\n  \"id\": \"openaccio-listing-pack\",\n  \"name\": \"OpenAccio Listing 提示词包\",\n  \"version\": \"1.0.0\",\n  \"entry\": \"prompts/listing.md\"\n}\n",
+        "README.md": "# OpenAccio Listing 提示词包\n\n安装后位于 `.openaccio/plugins/openaccio-listing-pack/`，供团队提示词/流程引用。\n",
+        "prompts/listing.md": "你是阿里国际站 Listing 专家。先用真实产品事实列要点，再写标题、关键词、5 条卖点与详情结构；不编造认证、销量或价格。\n"
+      }
+    }
+  ]
+}

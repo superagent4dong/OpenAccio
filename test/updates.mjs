@@ -29,4 +29,15 @@ assert.equal(result.sha256, expected);
 await assert.rejects(async () => updates.downloadFile("https://example/a.zip", path.join(dir, "b.zip"), { fetchImpl: fakeFetch, expectedSha256: "deadbeef" }));
 const sha = await updates.fetchChecksum("https://example/a.sha", { fetchImpl: async () => new Response("abc  file.zip\n", { status: 200 }) });
 assert.equal(sha, "abc");
+// 更新替换脚本：纯 ASCII，路径从环境变量读取（中文路径不再被 ascii 写坏）
+const batch = updates.buildApplyUpdateBatch();
+assert.equal(/^[\x00-\x7f]*$/.test(batch), true);
+assert.ok(batch.includes("%UPDATE_INSTALL_DIR%"));
+assert.ok(batch.includes("%UPDATE_SOURCE_DIR%"));
+assert.ok(!batch.includes("C:\\Users"));
+const env = updates.buildApplyUpdateEnv({ pid: 1234, installDir: "C:\\Users\\info\\OneDrive\\桌面\\OpenAccio", sourceRoot: "C:\\tmp\\new", backupDir: "C:\\b", logFile: "C:\\l.log" });
+assert.equal(env.UPDATE_PID, "1234");
+assert.equal(env.UPDATE_INSTALL_DIR, "C:\\Users\\info\\OneDrive\\桌面\\OpenAccio");
+assert.equal(env.UPDATE_EXE, "OpenAccio.exe");
+assert.ok(batch.includes("start \"\" \"%UPDATE_INSTALL_DIR%\\%UPDATE_EXE%\""));
 console.log("update tests passed");

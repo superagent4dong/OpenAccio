@@ -15,7 +15,8 @@ const MCP_PRESETS = [
 ];
 const CONNECTORS = [
   { id: "alibaba", name: "阿里国际站（ICBU）", status: "implemented", auth: "OAuth 2.0", fields: [], note: "在连接器页配置；支持商品/订单/类目/图片/Schema 草稿。" },
-  { id: "shopify", name: "Shopify", status: "config", auth: "Admin API access token（环境变量）", fields: [{ key: "shopDomain", label: "店铺域名（xxx.myshopify.com）", placeholder: "example.myshopify.com" }, { key: "apiVersion", label: "Admin API 版本", placeholder: "2024-10" }], note: "凭据从 OPENACCIO_SHOPIFY_ACCESS_TOKEN 读取；当前仅提供连接测试与店铺信息读取。" },
+  { id: "shopify", name: "Shopify", status: "implemented", auth: "Admin API access token（加密保存或环境变量）", fields: [{ key: "shopDomain", label: "店铺域名（xxx.myshopify.com）", placeholder: "example.myshopify.com" }, { key: "apiVersion", label: "Admin API 版本", placeholder: "2024-10" }], note: "Admin API：店铺信息、商品/订单读取（最近 50 条）、创建草稿商品（draft）；token 在连接器页加密保存，或使用 OPENACCIO_SHOPIFY_ACCESS_TOKEN。" },
+  { id: "woocommerce", name: "WooCommerce", status: "implemented", auth: "REST v3 consumer key/secret（加密保存）", fields: [{ key: "baseUrl", label: "店铺地址（https://shop.example.com）", placeholder: "https://shop.example.com" }], note: "WooCommerce REST API v3：商品/订单读取（最近 50 条）、创建草稿商品（draft）；consumer key/secret 在连接器页加密保存。" },
   { id: "amazon", name: "Amazon Seller", status: "planned", auth: "SP-API（待接入）", fields: [{ key: "sellerId", label: "Seller ID", placeholder: "" }, { key: "region", label: "区域（NA/EU/FE）", placeholder: "NA" }], note: "仅保存非敏感配置；尚未实现 SP-API 签名与实时调用。" },
   { id: "ebay", name: "eBay", status: "planned", auth: "OAuth（待接入）", fields: [{ key: "marketplaceId", label: "Marketplace ID", placeholder: "EBAY_US" }], note: "仅保存非敏感配置；尚未实现 eBay 授权。" },
   { id: "tiktok", name: "TikTok Shop", status: "planned", auth: "OAuth（待接入）", fields: [{ key: "shopId", label: "Shop ID", placeholder: "" }, { key: "region", label: "区域", placeholder: "US" }], note: "仅保存非敏感配置；尚未实现 TikTok Shop API。" },

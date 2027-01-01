@@ -135,7 +135,10 @@
     runtimeLog: "",
     thinkingSessions: new Map(),
     showAllSessions: false,
+    sessionNotice: "",
     mcpServers: [],
+    mcpPolicy: { agents: {} },
+    mcpNotice: "",
     alibaba: {},
     mcpDraft: null,
     alibabaDraft: { appKey: "", appSecret: "", redirectUri: "", apiBase: "", syncBase: "", authBase: "", code: "" },
@@ -143,8 +146,9 @@
     alibabaNotice: "",
     library: { kind: "artifact", id: "", title: "", content: "", revision: "", editing: false, conflict: false, error: "", notice: "" },
     ops: { dashboard: null, drafts: [], queue: [], schema: { title: "", catId: "", language: "en_US", publishType: "default", version: "trade.1.1", xml: "", productId: "", fields: [], required: [], values: {}, baseXml: "", diff: null, mode: "xml" }, error: "", notice: "", busy: false },
-    team: { members: [], messages: [], tasks: [], memory: [], stats: {}, chatText: "", taskDraft: { title: "", assignee: "lead", priority: "p2", description: "" }, memberDraft: { name: "", role: "", description: "" }, memoryText: "", memoryTags: "", memoryResults: [], error: "", notice: "", loaded: false },
-    market: { skills: [], mcp: [], connectors: [], error: "", notice: "", testResults: {}, loaded: false },
+    channels: { list: [], draft: { kind: "telegram", name: "", token: "", chatId: "", webhookUrl: "", secret: "", botToken: "", channelId: "", allowedChatIds: "", inbound: "false" }, notice: "", error: "", testResults: {} },
+    team: { members: [], messages: [], tasks: [], memory: [], stats: {}, goal: "", dispatchLog: [], chatText: "", taskDraft: { title: "", assignee: "lead", priority: "p2", description: "" }, memberDraft: { name: "", role: "", description: "" }, memoryText: "", memoryTags: "", memoryResults: [], error: "", notice: "", loaded: false },
+    market: { skills: [], mcp: [], connectors: [], error: "", notice: "", testResults: {}, loaded: false, remoteUrl: "", remoteIndex: null, remoteInstalled: { skills: {}, plugins: {} }, remoteLoading: false },
     accioWork: { status: null, pending: false, error: "", notice: "", loginUrl: "", gatewayTools: [], gatewayToolName: "", gatewayArgs: "{}", gatewayResult: "", gatewayBusy: false },
     media: { tab: "image", catId: "", prompt: "", model: "gemini-3-pro-image", aspectRatio: "1:1", resolution: "2K", duration: 8, ratio: "16:9", videoResolution: "720P", videoModel: "veo-3.1-fast-generate-001", templates: [], assets: [], selected: [], uploaded: {}, busy: false, videoTaskId: "", videoStatus: "", error: "", notice: "", facts: { product: "", scene: "", feature: "" }, templateId: "" },
     update: { info: null, downloaded: false, downloading: false, progress: 0, error: "" },
@@ -232,7 +236,8 @@
         '<div class="side-section"><span>自动任务</span><button data-action="nav" data-view="automations" title="查看全部">+</button></div>' +
         (automations.length ? automations.map((a) => '<button class="auto-row" data-action="nav" data-view="automations">' + (a.enabled ? '<span class="auto-dot"></span>' : '<span class="auto-dot" style="background:#c9d6cf"></span>') + '<span class="auto-name">' + esc(a.name) + '</span></button>').join("") : '<div class="auto-row" style="color:#9aa8a1">暂无自动任务</div>') +
         '<div class="group-title"><span class="avatar-dot"></span> Accio 助手</div>' +
-        (list.length ? list.map((s) => '<button class="session-row' + (s.id === state.currentSessionId ? " active" : "") + '" data-action="session" data-id="' + s.id + '"><span class="session-title">' + esc(s.title || "新任务") + '</span>' + (isSessionRunning(s.id) ? '<span class="session-running" title="运行中">●</span>' : "") + '<span class="session-time">' + relTime(s.updatedAt) + '</span></button>').join("") : '<div class="session-row" style="color:#9aa8a1">还没有会话</div>') +
+        (list.length ? list.map((s) => '<div class="session-row-wrap' + (s.id === state.currentSessionId ? " active" : "") + '"><button class="session-row' + (s.id === state.currentSessionId ? " active" : "") + '" data-action="session" data-id="' + s.id + '"><span class="session-title">' + esc(s.title || "新任务") + '</span>' + (isSessionRunning(s.id) ? '<span class="session-running" title="运行中">●</span>' : "") + '<span class="session-time">' + relTime(s.updatedAt) + '</span></button><button class="session-del" data-action="session-delete" data-id="' + s.id + '" title="删除会话并提取重点到记忆">×</button></div>').join("") : '<div class="session-row" style="color:#9aa8a1">还没有会话</div>') +
+        (state.sessionNotice ? '<div class="session-notice">' + esc(state.sessionNotice) + '</div>' : "") +
         (sessions.length > 5 ? '<button class="expand-link" data-action="toggle-sessions">' + (state.showAllSessions ? "收起" : "展开") + '</button>' : "") +
       '</div>' +
       '<div class="user-card"><div class="user-avatar">O</div><div class="user-meta"><div class="user-name">本地用户</div><div class="user-sub">本地工作区 · 所有者</div></div><div class="user-icons"><span title="通知">' + icon("message", 15) + '</span><span title="设置">' + icon("settings", 15) + '</span></div></div>' +
@@ -366,13 +371,16 @@
       return '<div class="stage page">' + pageHead("插件与市场", "这些能力由 OpenAccio bundle 与 DeepSeek Harness 组合提供；技能与 MCP 预设可直接安装。") +
         (m.error ? '<div class="alert">' + esc(m.error) + '</div>' : "") + (m.notice ? '<div class="alert ok">' + esc(m.notice) + '</div>' : "") +
         '<div class="card-grid" style="margin-bottom:12px">' + caps.map((c) => '<div class="card"><h3>' + esc(c[0]) + '</h3><p>' + esc(c[1]) + '</p><div class="meta"><span class="pill">' + esc(c[2]) + '</span></div></div>').join("") + '</div>' +
+        (function () { const rm = state.market; const idx = rm.remoteIndex; const inst = rm.remoteInstalled || { skills: {}, plugins: {} }; const row = function (kind, item) { const done = inst[kind] && inst[kind][item.id]; const up = done && done.version && done.version !== item.version; return '<div class="list-row"><div class="grow"><div class="title">' + esc(item.name) + ' <span class="pill' + (done ? "" : " off") + '">' + (done ? "已安装 v" + esc(done.version) : "未安装") + '</span><span class="hint"> v' + esc(item.version || "0.0.0") + '</span></div><div class="sub">' + esc(item.description || "") + '</div></div><button class="btn small primary" data-action="market-remote-install" data-kind="' + esc(kind) + '" data-id="' + esc(item.id) + '">' + (up ? "更新" : done ? "重装" : "安装") + '</button><button class="btn small" data-action="market-remote-uninstall" data-kind="' + esc(kind) + '" data-id="' + esc(item.id) + '"' + (done ? "" : " disabled") + '>卸载</button></div>'; }; return '<div class="card" style="margin-bottom:12px"><h3>远程市场</h3><div class="hint">从索引 URL 拉取技能与插件包并安装到工作区（.openaccio/skills、.openaccio/plugins）。插件包由 OpenAccio 管理，不会自动注入 DSH 插件加载器。</div><div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px"><input class="grow" data-field="market.remoteUrl" value="' + esc(rm.remoteUrl || "") + '" placeholder="https://raw.githubusercontent.com/.../index.json" /><button class="btn small primary" data-action="market-remote-refresh"' + (rm.remoteLoading ? " disabled" : "") + '>' + (rm.remoteLoading ? "拉取中…" : "保存并刷新") + '</button></div>' + (!idx ? '<div class="hint" style="margin-top:6px">尚未拉取远程市场索引；点击“保存并刷新”。</div>' : '<div style="margin-top:8px"><h4 style="margin:0 0 4px">技能（' + idx.skills.length + '）</h4>' + (idx.skills.length ? idx.skills.map(function (it) { return row("skills", it); }).join("") : '<div class="hint">无</div>') + '<h4 style="margin:8px 0 4px">插件包（' + idx.plugins.length + '）</h4>' + (idx.plugins.length ? idx.plugins.map(function (it) { return row("plugins", it); }).join("") : '<div class="hint">无</div>') + '</div>') + '</div>'; })() +
         '<div class="card" style="margin-bottom:12px"><h3>技能市场</h3>' + ((m.skills || []).length ? m.skills.map(function (s) { return '<div class="list-row"><div class="grow"><div class="title">' + esc(s.name) + ' <span class="pill' + (s.installed ? "" : " off") + '">' + (s.installed ? "已安装" : "未安装") + '</span></div><div class="sub">' + esc(s.description) + '</div></div><button class="btn small' + (s.installed ? "" : " primary") + '" data-action="market-install-skill" data-id="' + esc(s.id) + '"' + (s.installed ? " disabled" : "") + '>安装</button><button class="btn small" data-action="market-uninstall-skill" data-id="' + esc(s.id) + '"' + (s.installed ? "" : " disabled") + '>卸载</button></div>'; }).join("") : '<div class="empty" style="padding:16px">暂无技能</div>') + '</div>' +
         '<div class="card" style="margin-bottom:12px"><h3>MCP 预设</h3>' + ((m.mcp || []).length ? m.mcp.map(function (p) { return '<div class="list-row"><div class="grow"><div class="title">' + esc(p.name) + ' <span class="pill' + (p.installed ? "" : " off") + '">' + (p.installed ? "已安装" : "未安装") + '</span></div><div class="sub">' + esc(p.description) + '</div></div><button class="btn small primary" data-action="' + (p.action === "sbroenne" ? "mcp-install-sbroenne" : "mcp-add-cursortouch") + '"' + (p.installed ? " disabled" : "") + '>安装</button></div>'; }).join("") : '<div class="empty" style="padding:16px">暂无 MCP 预设</div>') + '</div>' +
         '<div class="card"><h3>平台连接器</h3>' + ((m.connectors || []).length ? m.connectors.map(function (c) {
           const pill = c.status === "implemented" ? "已实现" : c.status === "config" ? "仅配置/测试" : "规划中";
           const cls = c.status === "implemented" ? "" : c.status === "config" ? " warn" : " off";
           if (c.id === "alibaba") return '<div class="list-row"><div class="grow"><div class="title">' + esc(c.name) + ' <span class="pill">' + pill + '</span></div><div class="sub">' + esc(c.note) + '</div></div><button class="btn small" data-action="nav" data-view="connectors">打开连接器</button></div>';
-          return '<div class="card" style="margin:8px 0;background:#fbfcfa"><div class="row"><div class="grow"><div class="title">' + esc(c.name) + ' <span class="pill' + cls + '">' + pill + '</span></div><div class="sub">' + esc(c.note) + '</div></div></div><div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">' + (c.fields || []).map(function (field) { return '<input style="min-width:180px" data-connector-field="' + esc(c.id) + '.' + esc(field.key) + '" value="' + esc((c.config || {})[field.key] || "") + '" placeholder="' + esc(field.label + (field.placeholder ? "（" + field.placeholder + "）" : "")) + '" />'; }).join("") + '<button class="btn small" data-action="market-save-connector" data-id="' + esc(c.id) + '">保存配置</button><button class="btn small" data-action="market-test-connector" data-id="' + esc(c.id) + '">测试连接</button></div>' + (m.testResults && m.testResults[c.id] ? '<div class="hint" style="margin-top:4px">' + esc(JSON.stringify(m.testResults[c.id]).slice(0, 300)) + '</div>' : "") + '</div>';
+          const secretFields = c.id === "shopify" ? [["accessToken", "Shopify Admin API access token"]] : c.id === "woocommerce" ? [["consumerKey", "WooCommerce Consumer Key"], ["consumerSecret", "WooCommerce Consumer Secret"]] : [];
+          const liveButtons = secretFields.length ? '<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">' + secretFields.map(function (sf) { return '<input type="password" autocomplete="off" style="min-width:230px" data-connector-secret="' + esc(c.id) + '.' + esc(sf[0]) + '" placeholder="' + esc(sf[1]) + '" />'; }).join("") + '<button class="btn small" data-action="market-save-secret" data-id="' + esc(c.id) + '">保存密钥（加密）</button></div><div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn small" data-action="market-fetch-products" data-id="' + esc(c.id) + '">读取商品</button><button class="btn small" data-action="market-fetch-orders" data-id="' + esc(c.id) + '">读取订单</button><button class="btn small" data-action="market-create-draft" data-id="' + esc(c.id) + '">创建草稿</button></div>' : "";
+          return '<div class="card" style="margin:8px 0;background:#fbfcfa"><div class="row"><div class="grow"><div class="title">' + esc(c.name) + ' <span class="pill' + cls + '">' + pill + '</span></div><div class="sub">' + esc(c.note) + '</div></div></div><div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">' + (c.fields || []).map(function (field) { return '<input style="min-width:180px" data-connector-field="' + esc(c.id) + '.' + esc(field.key) + '" value="' + esc((c.config || {})[field.key] || "") + '" placeholder="' + esc(field.label + (field.placeholder ? "（" + field.placeholder + "）" : "")) + '" />'; }).join("") + '<button class="btn small" data-action="market-save-connector" data-id="' + esc(c.id) + '">保存配置</button><button class="btn small" data-action="market-test-connector" data-id="' + esc(c.id) + '">测试连接</button></div>' + liveButtons + (m.testResults && m.testResults[c.id] ? '<div class="hint" style="margin-top:4px;white-space:pre-wrap">' + esc(JSON.stringify(m.testResults[c.id]).slice(0, 1500)) + '</div>' : "") + '</div>';
         }).join("") : '<div class="empty" style="padding:16px">暂无连接器</div>') + '</div></div>';
     }
     if (state.view === "connectors") {
@@ -391,6 +399,15 @@
         '<div class="card" style="margin-top:12px;background:#fbfcfa"><div class="row"><div class="grow"><h4 style="margin:0">Accio Work 本地网关</h4><div class="sub">' + (gw.available ? "已发现网关：" + esc(gw.url) + (gw.accountName ? " · " + esc(gw.accountName) : "") : esc(gw.reason || "未发现本地网关")) + '</div>' + (gw.alibabaAccounts && gw.alibabaAccounts.length ? '<div class="hint">已连接阿里账户：' + esc(gw.alibabaAccounts.join("、")) + '</div>' : "") + '</div><button class="btn small" data-action="accio-gateway-tools"' + (aw.gatewayBusy ? " disabled" : "") + '>' + (aw.gatewayBusy ? "加载中…" : "加载 seller tools") + '</button></div>' +
           (gwTools.length ? '<div class="field" style="margin-top:8px"><label>Accio 网关工具（' + gwTools.length + '）</label><select data-field="accioWork.gatewayToolName">' + gwTools.map(function (t) { return '<option value="' + esc(t.name) + '"' + (aw.gatewayToolName === t.name ? " selected" : "") + '>' + esc(t.name) + (t.description ? " — " + esc(t.description.slice(0, 80)) : "") + '</option>'; }).join("") + '</select></div><div class="field"><label>参数 JSON</label><textarea data-field="accioWork.gatewayArgs" rows="3">' + esc(aw.gatewayArgs || "{}") + '</textarea></div><button class="btn small primary" data-action="accio-gateway-call"' + (aw.gatewayBusy ? " disabled" : "") + '>调用网关工具</button>' + (aw.gatewayResult ? '<pre class="diff" style="margin-top:8px">' + esc(String(aw.gatewayResult).slice(0, 4000)) + '</pre>' : "") : '<div class="hint" style="margin-top:8px">点击“加载 seller tools”查看 Accio Work 提供的阿里国际站工具。</div>') +
         '</div></div>';
+      const policyAgents = state.mcpPolicy && state.mcpPolicy.agents ? state.mcpPolicy.agents : {};
+      const policyCard = '<div class="card" style="margin-top:14px"><h3>MCP 按 Agent 绑定与工具白名单</h3><div class="hint">未勾选“限制”的 Agent 默认可用全部已启用 MCP。限制后只挂载勾选的 MCP；工具白名单填 JSON：{"mcp-serverId":["toolA"]}（仅 stdio 服务支持工具级白名单，留空表示该服务全部工具）。保存后在下一轮对话生效。</div>' +
+        (mcp.length === 0 ? '<div class="hint" style="margin-top:6px">请先添加 MCP 连接器。</div>' :
+          AGENTS.map(function (a) {
+            const entry = policyAgents[a.id] || { servers: [], allowTools: {} };
+            const restricted = Object.prototype.hasOwnProperty.call(policyAgents, a.id);
+            return '<div class="card" style="margin-top:8px;background:#fbfcfa"><div class="row"><div class="grow"><b>' + esc(a.name) + '</b> <span class="hint">' + esc(a.id) + ' · ' + (restricted ? "已限制" : "默认全部") + '</span></div><label class="hint"><input type="checkbox" data-mcp-restrict="' + esc(a.id) + '"' + (restricted ? " checked" : "") + ' /> 限制</label></div><div class="row" style="gap:10px;flex-wrap:wrap;margin-top:6px">' + mcp.map(function (s) { const checked = restricted && (entry.servers || []).indexOf(s.id) >= 0; return '<label class="hint"><input type="checkbox" data-mcp-agent="' + esc(a.id) + '" data-mcp-server="' + esc(s.id) + '"' + (checked ? " checked" : "") + ' /> ' + esc(s.name) + '</label>'; }).join("") + '</div><textarea rows="2" style="margin-top:6px" data-mcp-allow="' + esc(a.id) + '" placeholder="JSON：{&quot;mcp-xxx&quot;:[&quot;toolA&quot;]}">' + esc(JSON.stringify(entry.allowTools || {})) + '</textarea></div>';
+          }).join("")) +
+        '<div class="row" style="margin-top:8px"><button class="btn small primary" data-action="mcp-policy-save">保存 MCP 绑定</button>' + (state.mcpNotice ? '<span class="hint">' + esc(state.mcpNotice) + '</span>' : "") + '</div></div>';
       return '<div class="stage page">' + pageHead("连接器", "连接阿里国际站、Accio Work 与 MCP 服务；配置保存后下一轮对话生效。") + accioCard +
         '<div class="card" style="margin-bottom:14px"><div class="row"><div class="grow"><h3>阿里国际站（ICBU）</h3><p>OAuth 授权后可读取商品/订单/类目、上传图片、按 schema 创建商品草稿；正式发布需二次确认并记审计。</p></div><span class="pill' + (ali.authorized ? "" : " warn") + '">' + status + '</span></div><div class="meta"><button class="btn small primary" data-action="alibaba-open">配置 / 授权</button>' + (ali.configured ? '<button class="btn small" data-action="alibaba-test">测试连接</button>' : "") + '</div></div>' +
         '<div class="card"><div class="row"><div class="grow"><h3>MCP 连接器</h3><p>本地 stdio 或远端 streamable-http；保存后写入 DSH profile，下一轮对话生效。桌面 UI 自动化 MCP（sbroenne / CursorTouch）可一键添加。</p></div><div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn small" data-action="mcp-install-sbroenne">安装 sbroenne Windows MCP</button><button class="btn small" data-action="mcp-add-cursortouch">添加 CursorTouch（需 uv）</button><button class="btn small primary" data-action="mcp-new">添加 MCP</button></div></div>' +
@@ -402,7 +419,7 @@
             const stClass = st.status === "ok" ? "" : st.status === "error" ? " warn" : " off";
             return '<div class="list-row"><div class="grow"><div class="title">' + esc(m.name) + ' <span class="pill' + (m.enabled === false ? " off" : "") + '">' + (m.enabled === false ? "已停用" : "已启用") + '</span> <span class="pill' + stClass + '">' + esc(stText) + '</span></div><div class="sub">' + esc(target) + (st.status === "error" && st.error ? " · " + esc(st.error) : "") + '</div></div><button class="btn small" data-action="mcp-test" data-id="' + esc(m.id) + '"' + (m.enabled === false ? " disabled" : "") + '>测试</button><button class="btn small" data-action="mcp-edit" data-id="' + esc(m.id) + '">编辑</button><button class="switch' + (m.enabled !== false ? " on" : "") + '" data-action="mcp-toggle" data-id="' + esc(m.id) + '" title="启用/停用"></button><button class="btn small" data-action="mcp-delete" data-id="' + esc(m.id) + '">删除</button></div>';
           }).join("")) +
-        '</div></div>';
+        '</div>' + policyCard + '</div>';
     }
     if (state.view === "automations") {
       const list = state.workspaceInfo.automations || [];
@@ -537,7 +554,8 @@
       const messages = t.messages || [];
       const stats = t.stats || {};
       const memberOptions = members.map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m.name || m.id) + ' · ' + esc(m.role || '') + '</option>'; }).join("");
-      return '<div class="stage page">' + pageHead("团队", "多 Agent 团队名册、群聊、共享任务板与长期记忆；任务板与 accio_task_* 共用 .openaccio/tasks.json。") +
+      const dispatchCard = '<div class="card" style="margin-bottom:12px"><h3>自动派发执行</h3><div class="hint">输入目标 → 自动拆解子任务 → 每个专家用独立 DSH 会话顺序执行 → 汇总到团队群聊并通知已配置渠道。需要已配置 DeepSeek API Key 与运行时；执行过程中可在此查看进度。</div><div class="row" style="margin-top:8px;gap:8px;align-items:flex-start"><textarea class="grow" rows="2" data-field="team.goal" placeholder="例如：为新品不锈钢咖啡杯生成 Listing 并创建上架草稿">' + esc(t.goal || "") + '</textarea><button class="btn small primary" data-action="team-dispatch">派发执行</button></div>' + ((t.dispatchLog || []).length ? '<div style="margin-top:8px">' + t.dispatchLog.slice(-10).map(function (line) { return '<div class="hint">' + esc(line) + '</div>'; }).join("") + '</div>' : "") + '</div>';
+      return '<div class="stage page">' + pageHead("团队", "多 Agent 团队名册、群聊、共享任务板与长期记忆；任务板与 accio_task_* 共用 .openaccio/tasks.json。") + dispatchCard +
         (t.error ? '<div class="alert">' + esc(t.error) + '</div>' : "") + (t.notice ? '<div class="alert ok">' + esc(t.notice) + '</div>' : "") +
         '<div class="card-grid four" style="margin-bottom:12px">' + statCard("成员", stats.members || members.length) + statCard("未完成任务", stats.openTasks || 0) + statCard("群聊消息", stats.messages || messages.length) + statCard("长期记忆", stats.memories || 0) + '</div>' +
         '<div class="card" style="margin-bottom:12px"><h3>团队名册</h3>' +
@@ -559,8 +577,15 @@
     }
 
     if (state.view === "channels") {
-      const chans = [["微信", "扫码绑定与消息收发"], ["钉钉", "群机器人与单聊"], ["飞书", "群聊与审批"], ["Telegram", "Bot 接入"], ["Discord", "Bot 接入"]];
-      return '<div class="stage page">' + pageHead("消息渠道", "规划中的 IM 渠道，当前版本未实现。") + '<div>' + chans.map((c) => '<div class="list-row"><div class="grow"><div class="title">' + c[0] + '</div><div class="sub">' + c[1] + '</div></div><span class="pill off">规划中</span></div>').join("") + '</div></div>';
+      const ch = state.channels || {}; const list = ch.list || []; const d = ch.draft || {};
+      const kinds = [["telegram", "Telegram"], ["discord", "Discord"], ["feishu", "飞书"], ["dingtalk", "钉钉"], ["wecom", "企业微信"]];
+      const kindOptions = kinds.map(function (k) { return '<option value="' + k[0] + '"' + (d.kind === k[0] ? " selected" : "") + '>' + k[1] + '</option>'; }).join("");
+      const inboundOptions = '<select data-field="channels.draft.inbound" style="width:120px"><option value="false"' + (d.inbound === "true" ? "" : " selected") + '>仅出站</option><option value="true"' + (d.inbound === "true" ? " selected" : "") + '>接收消息</option></select>';
+      const fields = d.kind === "telegram" ? '<input class="grow" data-field="channels.draft.token" value="' + esc(d.token || "") + '" placeholder="Bot Token" /><input style="width:150px" data-field="channels.draft.chatId" value="' + esc(d.chatId || "") + '" placeholder="chat_id" /><input class="grow" data-field="channels.draft.allowedChatIds" value="' + esc(d.allowedChatIds || "") + '" placeholder="允许的 chat_id（逗号分隔）" />' + inboundOptions : d.kind === "discord" ? '<input class="grow" data-field="channels.draft.webhookUrl" value="' + esc(d.webhookUrl || "") + '" placeholder="Webhook URL（优先）" /><input class="grow" data-field="channels.draft.botToken" value="' + esc(d.botToken || "") + '" placeholder="Bot Token（可选）" /><input style="width:150px" data-field="channels.draft.channelId" value="' + esc(d.channelId || "") + '" placeholder="channelId（可选）" />' : (d.kind === "feishu" || d.kind === "dingtalk") ? '<input class="grow" data-field="channels.draft.webhookUrl" value="' + esc(d.webhookUrl || "") + '" placeholder="Webhook URL" /><input class="grow" data-field="channels.draft.secret" value="' + esc(d.secret || "") + '" placeholder="签名密钥（可选）" />' : '<input class="grow" data-field="channels.draft.webhookUrl" value="' + esc(d.webhookUrl || "") + '" placeholder="企业微信机器人 Webhook URL" />';
+      return '<div class="stage page">' + pageHead("消息渠道", "配置 Telegram / Discord / 飞书 / 钉钉 / 企业微信，用于团队派发结果通知；Telegram 支持入站消息自动派发（个人微信无官方个人号接口，使用企业微信机器人）。") +
+        (ch.error ? '<div class="alert">' + esc(ch.error) + '</div>' : "") + (ch.notice ? '<div class="alert ok">' + esc(ch.notice) + '</div>' : "") +
+        '<div class="card" style="margin-bottom:12px"><h3>添加渠道</h3><div class="row" style="gap:6px;flex-wrap:wrap"><select data-field="channels.draft.kind">' + kindOptions + '</select><input style="width:160px" data-field="channels.draft.name" value="' + esc(d.name || "") + '" placeholder="名称（可选）" /></div><div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">' + fields + '</div><div class="row" style="margin-top:8px"><button class="btn small primary" data-action="channel-add">保存渠道</button><span class="hint">密钥加密保存在本机 channels.json；保存后可发送测试消息。</span></div></div>' +
+        '<div class="card"><h3>已配置渠道（' + list.length + '）</h3>' + (list.length ? list.map(function (c) { const res = ch.testResults && ch.testResults[c.id]; const cfg = c.config || {}; return '<div class="list-row"><div class="grow"><div class="title">' + esc(c.name || c.kind) + ' <span class="pill' + (c.enabled ? "" : " off") + '">' + (c.enabled ? "启用" : "停用") + '</span></div><div class="sub">' + esc(c.kind) + (cfg.chatId ? " · chat " + esc(cfg.chatId) : "") + (c.has && c.has.token ? " · token 已保存" : "") + (cfg.inbound === true ? " · 入站轮询" : "") + (res ? " · " + esc(res.ok ? "测试成功" : (res.error || "测试失败")) : "") + '</div></div><button class="btn small" data-action="channel-test" data-id="' + esc(c.id) + '">发送测试</button><button class="btn small" data-action="channel-toggle" data-id="' + esc(c.id) + '" data-enabled="' + (c.enabled ? "false" : "true") + '">' + (c.enabled ? "停用" : "启用") + '</button><button class="btn small" data-action="channel-delete" data-id="' + esc(c.id) + '">删除</button></div>'; }).join("") : '<div class="empty" style="padding:16px">还没有配置渠道</div>') + '</div></div>';
     }
     // more
     return '<div class="stage page">' + pageHead("更多", "设置与关于。") + '<div class="card-grid"><button class="card clickable" data-action="open-settings"><h3>设置</h3><p>DeepSeek API Key、工作目录、运行模式与 AI 运行时状态。</p><div class="meta"><span class="pill">打开</span></div></button><div class="card"><h3>OpenAccio ' + esc(state.version) + '</h3><p>基于 DeepSeek Harness 的开源电商 AI 团队。桌面端仅面向 Windows 10/11 x64。</p><div class="meta"><span class="pill">本地数据</span></div></div></div></div>';
@@ -730,6 +755,7 @@
       await api.chatSend({
         sessionId: session.id,
         dshSessionId: session.dshSessionId || "",
+        agent: session.agent || state.config.agent,
         task: text,
         rolePrompt: buildRolePrompt(agentById(state.config.agent), state.config.agentMode),
         permission: state.config.permission,
@@ -797,6 +823,14 @@
     render();
   });
 
+  if (api.onTeamDispatch) {
+    api.onTeamDispatch(function (payload) {
+      const line = !payload ? "" : payload.phase === "plan" ? "已拆解 " + ((payload.tasks || []).length) + " 个子任务：" + (payload.tasks || []).map(function (t) { return t.assignee; }).join("、") : payload.phase === "start" ? "开始执行：" + payload.assignee + " · " + payload.title : payload.phase === "done" ? "完成：" + payload.assignee + " · " + String(payload.result || "").slice(0, 60) : payload.phase === "failed" ? "失败：" + payload.assignee + " · " + (payload.error || "") : payload.phase === "complete" ? String(payload.summary || "团队任务完成") : payload.phase === "error" ? "派发失败：" + (payload.error || "") : "";
+      if (line) state.team.dispatchLog = [...(state.team.dispatchLog || []), line].slice(-40);
+      if (payload && (payload.phase === "done" || payload.phase === "failed" || payload.phase === "complete" || payload.phase === "error")) { loadTeam().then(function () { render(); }).catch(function () { render(); }); }
+      render();
+    });
+  }
   if (api.onAccioAuth) {
     api.onAccioAuth(function (payload) {
       state.accioWork.pending = false;
@@ -863,8 +897,9 @@
     }
     if (view === "operations") { await loadOps(); }
     if (view === "team") { await loadTeam(); }
+    if (view === "channels") { await loadChannels(); }
     if (view === "plugins") { await loadMarket(); }
-    if (view === "connectors") { await loadAccioWorkStatus(); }
+    if (view === "connectors") { await loadAccioWorkStatus(); await loadMcpPolicy(); }
     if (view === "design") { await loadMedia(); }
     render();
   }
@@ -933,9 +968,15 @@
     catch (error) { state.team.error = String(error && error.message ? error.message : error); }
   }
   async function loadMarket() {
-    try { const data = await api.marketState(); state.market = { ...state.market, ...data, loaded: true, error: "" }; }
-    catch (error) { state.market.error = String(error && error.message ? error.message : error); }
+    try {
+      const data = await api.marketState(); state.market = { ...state.market, ...data, loaded: true, error: "" };
+      if (api.marketRemoteState) { const rs = await api.marketRemoteState(); state.market.remoteUrl = (rs && rs.indexUrl) || state.market.remoteUrl; state.market.remoteInstalled = (rs && rs.installed) || state.market.remoteInstalled; }
+    } catch (error) { state.market.error = String(error && error.message ? error.message : error); }
   }
+  async function loadChannels() {
+    try { if (api.channelsList) state.channels.list = (await api.channelsList()) || []; state.channels.error = ""; } catch (error) { state.channels.error = String(error && error.message ? error.message : error); }
+  }
+  async function loadMcpPolicy() { try { if (api.mcpPolicyGet) state.mcpPolicy = await api.mcpPolicyGet(); } catch (error) { /* ignore */ } }
   async function loadAccioWorkStatus() {
     try { state.accioWork.status = await api.accioStatus(); state.accioWork.error = ""; } catch (error) { state.accioWork.error = String(error && error.message ? error.message : error); }
   }
@@ -1127,7 +1168,26 @@
     if (action === "noop") return;
     if (action === "nav") { await setView(el.dataset.view); return; }
     if (action === "new-task") { await newTask(); return; }
-    if (action === "session") { state.currentSessionId = el.dataset.id; state.view = "chat"; render(); return; }
+    if (action === "session") { state.currentSessionId = el.dataset.id; state.sessionNotice = ""; state.view = "chat"; render(); return; }
+    if (action === "session-delete") {
+      const id = el.dataset.id;
+      const target = state.sessions.find(function (x) { return x.id === id; });
+      if (!target) return;
+      if (typeof window.confirm === "function" && !window.confirm("删除会话“" + (target.title || "新任务") + "”？\n删除前会把对话重点整理并写入长期记忆（MEMORY.md）。")) return;
+      try {
+        if (isSessionRunning(id) && api.chatCancel) { try { await api.chatCancel({ sessionId: id }); } catch (e) { /* ignore */ } }
+        const res = await api.deleteSession({ id: id });
+        state.sessions = (res && Array.isArray(res.sessions)) ? res.sessions : state.sessions.filter(function (x) { return x.id !== id; });
+        state.runningSessions.delete(id); state.thinkingSessions.delete(id);
+        if (state.currentSessionId === id) {
+          state.currentSessionId = state.sessions.length ? state.sessions[0].id : "";
+          if (!state.currentSessionId) createSession();
+        }
+        state.sessionNotice = res && res.memorySaved ? "会话已删除，重点已写入长期记忆（MEMORY.md）" : (res && res.memoryError ? "会话已删除，但写入记忆失败：" + res.memoryError : "会话已删除");
+        state.view = "chat";
+      } catch (error) { state.sessionNotice = "删除会话失败：" + String(error && error.message ? error.message : error); }
+      render(); return;
+    }
     if (action === "toggle-sessions") { state.showAllSessions = !state.showAllSessions; render(); return; }
     if (action === "mode") { await saveConfig({ agentMode: el.dataset.mode }); render(); return; }
     if (action === "tab") { state.activeTab = el.dataset.tab; render(); return; }
@@ -1321,6 +1381,26 @@
       try { const res = await api.opsDailyReport(); state.ops.notice = "日报已生成：" + (res && res.path ? res.path : ""); } catch (error) { state.ops.error = "生成日报失败：" + String(error && error.message ? error.message : error); }
       render(); return;
     }
+    if (action === "market-remote-refresh") {
+      state.market.remoteLoading = true; state.market.error = ""; render();
+      try {
+        const url = String(state.market.remoteUrl || "").trim();
+        await api.marketRemoteSetUrl({ indexUrl: url });
+        const res = await api.marketRemoteFetch({ indexUrl: url });
+        state.market.remoteIndex = (res && res.index) || null; state.market.notice = "已拉取远程市场：技能 " + (((res && res.index && res.index.skills) || []).length) + "，插件 " + (((res && res.index && res.index.plugins) || []).length);
+      } catch (error) { state.market.error = "拉取远程市场失败：" + String(error && error.message ? error.message : error); }
+      state.market.remoteLoading = false; render(); return;
+    }
+    if (action === "market-remote-install") {
+      try { const res = await api.marketRemoteInstall({ kind: el.dataset.kind, id: el.dataset.id, indexUrl: state.market.remoteUrl }); if (res && res.state && res.state.installed) state.market.remoteInstalled = res.state.installed; state.market.notice = "已安装：" + el.dataset.id + (res && res.version ? " v" + res.version : ""); state.market.error = ""; }
+      catch (error) { state.market.error = "安装失败：" + String(error && error.message ? error.message : error); }
+      render(); return;
+    }
+    if (action === "market-remote-uninstall") {
+      try { const res = await api.marketRemoteUninstall({ kind: el.dataset.kind, id: el.dataset.id }); if (res && res.state && res.state.installed) state.market.remoteInstalled = res.state.installed; state.market.notice = "已卸载：" + el.dataset.id; state.market.error = ""; }
+      catch (error) { state.market.error = "卸载失败：" + String(error && error.message ? error.message : error); }
+      render(); return;
+    }
     if (action === "market-install-skill") {
       try { await api.marketInstallSkill(el.dataset.id); state.market.notice = "技能已安装，可在资料库/技能中查看"; state.market.error = ""; await loadMarket(); } catch (error) { state.market.error = "安装技能失败：" + String(error && error.message ? error.message : error); }
       render(); return;
@@ -1344,6 +1424,48 @@
         await api.marketSaveConnector(payload);
         const res = await api.marketTestConnector({ id: id }); state.market.testResults = { ...state.market.testResults, [id]: res }; state.market.notice = res.ok ? "连接测试通过" : (res.planned ? "该连接器尚未实现实时 API" : "连接测试失败");
       } catch (error) { state.market.error = "测试连接失败：" + String(error && error.message ? error.message : error); }
+      render(); return;
+    }
+    if (action === "market-save-secret") {
+      try {
+        const id = el.dataset.id; const fields = {};
+        document.querySelectorAll('[data-connector-secret^="' + id + '."]').forEach(function (input) { fields[input.dataset.connectorSecret.slice(id.length + 1)] = input.value; });
+        await api.connectorSaveSecret({ id: id, fields: fields });
+        document.querySelectorAll('[data-connector-secret^="' + id + '."]').forEach(function (input) { input.value = ""; });
+        state.market.notice = "连接器密钥已加密保存"; state.market.error = "";
+      } catch (error) { state.market.error = "保存密钥失败：" + String(error && error.message ? error.message : error); }
+      render(); return;
+    }
+    if (action === "market-fetch-products") {
+      try { const res = await api.connectorProducts({ id: el.dataset.id, limit: 5 }); state.market.testResults = { ...(state.market.testResults || {}), [el.dataset.id]: res }; state.market.notice = "读取商品 " + ((res && res.items) || []).length + " 条"; state.market.error = ""; }
+      catch (error) { state.market.error = "读取商品失败：" + String(error && error.message ? error.message : error); }
+      render(); return;
+    }
+    if (action === "market-fetch-orders") {
+      try { const res = await api.connectorOrders({ id: el.dataset.id, limit: 5 }); state.market.testResults = { ...(state.market.testResults || {}), [el.dataset.id]: res }; state.market.notice = "读取订单 " + ((res && res.items) || []).length + " 条"; state.market.error = ""; }
+      catch (error) { state.market.error = "读取订单失败：" + String(error && error.message ? error.message : error); }
+      render(); return;
+    }
+    if (action === "market-create-draft") {
+      try { const res = await api.connectorCreateDraft({ id: el.dataset.id, title: "OpenAccio 测试草稿" }); state.market.testResults = { ...(state.market.testResults || {}), [el.dataset.id]: res }; state.market.notice = "草稿已创建：" + ((res && res.product && res.product.id) || ""); state.market.error = ""; }
+      catch (error) { state.market.error = "创建草稿失败：" + String(error && error.message ? error.message : error); }
+      render(); return;
+    }
+    if (action === "mcp-policy-save") {
+      try {
+        const agents = {};
+        for (const a of AGENTS) {
+          const restrictEl = document.querySelector('[data-mcp-restrict="' + a.id + '"]');
+          if (!restrictEl || !restrictEl.checked) continue;
+          const servers = Array.from(document.querySelectorAll('[data-mcp-agent="' + a.id + '"]:checked')).map(function (x) { return x.dataset.mcpServer; });
+          let allowTools = {};
+          const ta = document.querySelector('[data-mcp-allow="' + a.id + '"]');
+          if (ta && ta.value.trim()) { try { allowTools = JSON.parse(ta.value); } catch (e) { throw new Error(a.name + " 的工具白名单不是合法 JSON"); } }
+          agents[a.id] = { servers: servers, allowTools: allowTools };
+        }
+        state.mcpPolicy = await api.mcpPolicySave({ agents: agents });
+        state.mcpNotice = "MCP 绑定已保存，下一轮对话生效"; state.market.error = "";
+      } catch (error) { state.mcpNotice = "保存失败：" + String(error && error.message ? error.message : error); }
       render(); return;
     }
     if (action === "accio-status") { await loadAccioWorkStatus(); render(); return; }
@@ -1435,6 +1557,35 @@
       } catch (error) { state.media.error = "回填 Schema 失败：" + String(error && error.message ? error.message : error); render(); }
       return;
     }
+    if (action === "team-dispatch") {
+      try { const goal = String(state.team.goal || "").trim(); if (!goal) throw new Error("请输入团队目标"); await api.teamDispatch({ goal: goal }); state.team.notice = "已派发，正在后台执行"; state.team.error = ""; }
+      catch (error) { state.team.error = "派发失败：" + String(error && error.message ? error.message : error); }
+      render(); return;
+    }
+    if (action === "channel-add") {
+      try {
+        const d = state.channels.draft || {};
+        const config = { token: d.token || "", chatId: d.chatId || "", webhookUrl: d.webhookUrl || "", secret: d.secret || "", botToken: d.botToken || "", channelId: d.channelId || "", allowedChatIds: d.allowedChatIds || "", inbound: d.inbound || "false" };
+        const res = await api.channelsAdd({ kind: d.kind, name: d.name || "", config: config });
+        state.channels.list = (res && res.channels) || (await api.channelsList()) || []; state.channels.notice = "渠道已保存"; state.channels.error = "";
+        state.channels.draft = { kind: d.kind, name: "", token: "", chatId: "", webhookUrl: "", secret: "", botToken: "", channelId: "", allowedChatIds: "", inbound: "false" };
+      } catch (error) { state.channels.error = "保存渠道失败：" + String(error && error.message ? error.message : error); }
+      render(); return;
+    }
+    if (action === "channel-test") {
+      const id = el.dataset.id; state.channels.notice = "正在发送测试消息…"; render();
+      try { const res = await api.channelsTest({ id: id }); state.channels.testResults = { ...(state.channels.testResults || {}), [id]: res || { ok: false, error: "无返回" } }; state.channels.notice = res && res.ok ? "测试消息已发送" : "测试失败："; state.channels.error = res && res.ok ? "" : String((res && res.error) || "测试失败"); }
+      catch (error) { state.channels.error = "测试失败：" + String(error && error.message ? error.message : error); }
+      render(); return;
+    }
+    if (action === "channel-toggle") {
+      try { const res = await api.channelsToggle({ id: el.dataset.id, enabled: el.dataset.enabled === "true" }); state.channels.list = (res && res.channels) || []; state.channels.notice = "渠道状态已更新"; } catch (error) { state.channels.error = String(error && error.message ? error.message : error); }
+      render(); return;
+    }
+    if (action === "channel-delete") {
+      try { const res = await api.channelsDelete({ id: el.dataset.id }); state.channels.list = (res && res.channels) || []; state.channels.notice = "渠道已删除"; } catch (error) { state.channels.error = String(error && error.message ? error.message : error); }
+      render(); return;
+    }
     if (action === "team-member-add") {
       try { await api.teamAddMember(state.team.memberDraft || {}); state.team.memberDraft = { name: "", role: "", description: "" }; state.team.notice = "成员已添加"; state.team.error = ""; await loadTeam(); }
       catch (error) { state.team.error = "添加成员失败：" + String(error && error.message ? error.message : error); }
@@ -1501,6 +1652,8 @@
     if (t.dataset && t.dataset.field && t.dataset.field.indexOf("team.") === 0) { setDeep(state.team, t.dataset.field.slice(5).split("."), t.value); return; }
     if (t.dataset && t.dataset.field && t.dataset.field.indexOf("accioWork.") === 0) { setDeep(state.accioWork, t.dataset.field.slice(10).split("."), t.value); return; }
     if (t.dataset && t.dataset.field && t.dataset.field.indexOf("media.") === 0) { setDeep(state.media, t.dataset.field.slice(6).split("."), t.value); return; }
+    if (t.dataset && t.dataset.field && t.dataset.field.indexOf("market.") === 0) { setDeep(state.market, t.dataset.field.slice(7).split("."), t.value); return; }
+    if (t.dataset && t.dataset.field && t.dataset.field.indexOf("channels.") === 0) { setDeep(state.channels, t.dataset.field.slice(9).split("."), t.value); return; }
     if (t.dataset && t.dataset.field === "confirm.text") { if (state.confirm) state.confirm.text = t.value; return; }
     if (t.dataset && t.dataset.field === "apiKey") state.config.apiKey = t.value;
     if (t.dataset && t.dataset.field === "workspace") state.config.workspace = t.value;
@@ -1512,6 +1665,8 @@
     if (t.dataset && t.dataset.field && t.dataset.field.indexOf("team.") === 0) { setDeep(state.team, t.dataset.field.slice(5).split("."), t.value); return; }
     if (t.dataset && t.dataset.field && t.dataset.field.indexOf("accioWork.") === 0) { setDeep(state.accioWork, t.dataset.field.slice(10).split("."), t.value); return; }
     if (t.dataset && t.dataset.field && t.dataset.field.indexOf("media.") === 0) { setDeep(state.media, t.dataset.field.slice(6).split("."), t.value); return; }
+    if (t.dataset && t.dataset.field && t.dataset.field.indexOf("market.") === 0) { setDeep(state.market, t.dataset.field.slice(7).split("."), t.value); return; }
+    if (t.dataset && t.dataset.field && t.dataset.field.indexOf("channels.") === 0) { setDeep(state.channels, t.dataset.field.slice(9).split("."), t.value); return; }
     if (t.dataset && t.dataset.field === "mcp.transport") { render(); }
   });
   document.addEventListener("keydown", function (event) {
@@ -1549,7 +1704,7 @@
 
   // ------------------------------------------------------------- preview mock
   function createMockApi() {
-    const listeners = { event: [], done: [], log: [], rtlog: [], rtdone: [], auth: [], accio: [], uprogress: [] };
+    const listeners = { event: [], done: [], log: [], rtlog: [], rtdone: [], auth: [], accio: [], team: [], uprogress: [] };
     const iso = nowIso();
     const mockDrafts = [{ id: "d1", title: "咖啡杯草稿", catId: "55", xml: "<itemSchema/>", status: "local", productId: "", updatedAt: iso }];
     const mockQueue = [{ id: "q1", draftId: "d1", action: "draft", status: "pending", attempts: 0, productId: "", error: "", createdAt: iso, updatedAt: iso }];
@@ -1579,6 +1734,7 @@
       }),
       setConfig: async (patch) => ({ config: { apiKey: "sk-preview", workspace: "C:\\Users\\Demo\\Documents\\OpenAccio", permission: "full", agent: "general", agentMode: "expert", totalTokens: 3500, ...patch }, workspaceInfo: null }),
       saveSessions: async () => ({ ok: true }),
+      deleteSession: async (payload) => ({ ok: true, id: payload && payload.id, memorySaved: true, memoryFile: "preview-memory" }),
       workspaceInfo: async () => ({ brandName: "Dongguan Jiaxi Office", workspace: "C:\\Users\\Demo\\Documents\\OpenAccio", automations: [], artifacts: [{ name: "note-1.md", title: "选品结论", preview: "# 选品结论" }], skills: [{ id: "merchant-daily-brief", name: "merchant-daily-brief", description: "店铺每日简报" }], stores: 2, tasks: 3 }),
       chooseWorkspace: async () => ({ canceled: true }),
       installRuntime: async () => ({ started: true }),
@@ -1600,6 +1756,15 @@
       updateInstall: async () => ({ ok: false, error: "预览模式不可安装" }),
       updateStatus: async () => ({ currentVersion: "0.4.0", downloaded: false }),
       mcpTest: async () => ({ ok: true, tools: ["ui_screenshot", "ui_click"] }),
+      teamDispatch: async () => { setTimeout(function () { listeners.team.forEach(function (fn) { fn({ phase: "plan", goal: "预览", tasks: [{ id: "t1", assignee: "content" }, { id: "t2", assignee: "lead" }] }); }); }, 150); setTimeout(function () { listeners.team.forEach(function (fn) { fn({ phase: "complete", summary: "预览：团队任务执行完成（mock）" }); }); }, 800); return { ok: true, started: true }; },
+      onTeamDispatch: (cb) => listeners.team.push(cb),
+      channelsList: async () => [],
+      channelsAdd: async (payload) => ({ ok: true, channels: [{ id: "ch-mock", kind: payload && payload.kind, name: (payload && payload.name) || "Demo 渠道", enabled: true, events: ["team.dispatch"], config: { chatId: "123" }, has: { token: true } }] }),
+      channelsDelete: async () => ({ ok: true, channels: [] }),
+      channelsToggle: async (payload) => ({ ok: true, channels: [] }),
+      channelsTest: async () => ({ ok: true }),
+      mcpPolicyGet: async () => ({ agents: {} }),
+      mcpPolicySave: async (payload) => ({ agents: (payload && payload.agents) || {} }),
       mcpInstallSbroenne: async () => ({ ok: true, server: { id: "mcp-sbroenne-windows", name: "sbroenne-windows", transport: "stdio", command: "C:\\Tools\\windows-mcp\\Sbroenne.WindowsMcp.exe", args: [], env: {}, enabled: true } }),
       alibabaSchemaGet: async () => ({"ok":true,"data":"<itemSchema><field id=\"productTitle\" type=\"input\"><rules><rule name=\"requiredRule\" value=\"true\"/></rules></field></itemSchema>","fields":[{"id":"productTitle","name":"Product name","type":"input","required":true},{"id":"power","name":"Power","type":"singleCheck","required":true,"options":[{"value":"1","displayName":"Electricity"},{"value":"2","displayName":"Manual"}]},{"id":"ladderPrice","name":"Price","type":"multiComplex","children":[{"id":"quantity","name":"MOQ","type":"input","required":true},{"id":"price","name":"Price","type":"input","required":true}]},{"id":"scImages","name":"Product images","type":"complex","children":[{"id":"scImages_0","name":"Product images","type":"input"}]}],"required":["productTitle","power"]}),
       alibabaSchemaAdd: async () => ({ product_id: "P-DRAFT-MOCK", biz_success: true }),
@@ -1635,7 +1800,16 @@
       marketInstallSkill: async (id) => { const s = mockMarket.skills.find(function (x) { return x.id === id; }); if (s) s.installed = true; return s; },
       marketUninstallSkill: async (id) => { const s = mockMarket.skills.find(function (x) { return x.id === id; }); if (s) s.installed = false; return s; },
       marketSaveConnector: async (payload) => { const c = mockMarket.connectors.find(function (x) { return x.id === payload.id; }); if (c) c.config = payload; return c; },
-      marketTestConnector: async () => ({ ok: false, planned: true, error: "预览模式不连接外网" }),
+      marketRemoteState: async () => ({ indexUrl: "preview://marketplace/index.json", installed: { skills: {}, plugins: {} } }),
+      marketRemoteSetUrl: async (payload) => ({ indexUrl: (payload && payload.indexUrl) || "preview://marketplace/index.json" }),
+      marketRemoteFetch: async () => ({ ok: true, index: { version: "1", skills: [{ id: "listing-optimizer", name: "Alibaba Listing Optimizer", version: "1.1.0", description: "预览技能" }], plugins: [{ id: "openaccio-listing-pack", name: "Listing 提示词包", version: "1.0.0", description: "预览插件包" }] } }),
+      marketRemoteInstall: async (payload) => ({ ok: true, kind: payload && payload.kind, id: payload && payload.id, version: "1.0.0", state: { installed: { skills: payload && payload.kind === "skills" ? { [payload.id]: { version: "1.0.0" } } : {}, plugins: payload && payload.kind === "plugins" ? { [payload.id]: { version: "1.0.0" } } : {} } } }),
+      marketRemoteUninstall: async () => ({ ok: true, state: { installed: { skills: {}, plugins: {} } } }),
+      marketTestConnector: async (payload) => (payload && payload.id === "shopify" ? { ok: true, shop: { name: "Demo Store", domain: "demo.myshopify.com", currency: "USD" } } : payload && payload.id === "woocommerce" ? { ok: true, shop: { name: "WooCommerce", products: 1 } } : { ok: false, planned: true, error: "预览模式不连接外网" }),
+      connectorSaveSecret: async () => ({ ok: true, fields: ["accessToken"] }),
+      connectorProducts: async (payload) => ({ ok: true, items: [{ id: "1001", title: "预览商品 · " + String(payload && payload.id || ""), status: "active", price: "9.90" }] }),
+      connectorOrders: async () => ({ ok: true, items: [{ id: "2001", name: "#2001", status: "paid", total: "19.80", createdAt: "2027-01-01T00:00:00Z" }] }),
+      connectorCreateDraft: async (payload) => ({ ok: true, product: { id: "9001", title: (payload && payload.title) || "草稿", status: "draft" } }),
       accioStatus: async () => mockAccio,
       accioLogin: async () => { setTimeout(function () { mockAccio.loggedIn = true; mockAccio.user = { name: "Demo Accio", email: "demo@example.com" }; mockAccio.expiresAt = Date.now() + 86400000; listeners.accio.forEach(function (fn) { fn({ ok: true, status: mockAccio }); }); }, 800); return { ok: true, loginUrl: "https://www.accio.com/login?client_id=accio-work", port: 4097 }; },
       accioLogout: async () => { mockAccio.loggedIn = false; mockAccio.user = null; listeners.accio.forEach(function (fn) { fn({ ok: true, status: mockAccio }); }); return mockAccio; },

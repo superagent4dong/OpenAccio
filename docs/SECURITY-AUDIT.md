@@ -1,4 +1,4 @@
-# OpenAccio 安全审计（v0.6.0，2026-12-31）
+# OpenAccio 安全审计（v0.7.0，2027-01-01）
 
 > 范围：仓库当前源码、桌面打包、连接器、自动更新、安装器与本地数据。
 > 结论是工程自检，不等同于第三方渗透测试或代码签名审计。
@@ -22,6 +22,11 @@
 | Accio 本地网关 | 只读取本机 `gateway-cli.json` 的 URL/用户名/密码并向 127.0.0.1 发 Basic Auth；不复制该文件、不日志密码 | `gui/lib/accio-gateway.js` |
 | 媒体生成与下载 | 仅使用用户填写的 prompt；结果下载到工作区 `.openaccio/media/`；文件名净化，限制扩展名 | `gui/lib/media.js`、`gui/main.js` |
 | 图片上传 | 仅上传用户选中的本地图片；校验文件存在；走既有阿里 OpenAPI 授权与审计 | `gui/main.js` |
+| 会话删除归档 | 删除前只写工作区 `.openaccio/memory/MEMORY.md`；不保存 token/cookie；运行中会话先终止 | `gui/lib/sessions.js`、`gui/main.js` |
+| 连接器密钥（Shopify/WooCommerce） | token/consumer key/secret 用 safeStorage 加密存入 `connector-secrets.json`；环境变量可替代；不写日志 | `gui/main.js` |
+| 渠道密钥 | Bot Token / Webhook URL / 签名密钥用 safeStorage 加密存入 `channels.json`；列表接口只返回 has* 标志；UI 不回显 | `gui/main.js` |
+| 远程市场内容 | id 白名单正则；插件包文件路径禁止绝对路径/`..`；可选 SHA-256；只写工作区 `.openaccio/skills|plugins` | `gui/lib/remote-market.js` |
+| MCP 工具白名单 | stdio 服务经 `mcp-proxy.cjs` 过滤 tools/list、拒绝白名单外 tools/call；streamable-http 不支持工具级白名单（文档注明） | `gui/lib/mcp-proxy.cjs`、`gui/lib/mcp-policy.js` |
 
 ## 2. 主要风险与处理
 
@@ -38,7 +43,8 @@
 
 ## 3. 验证记录
 
-- `npm test`：unit / tools / mcp / alibaba / schema / team+market / library / updates / ops / demo / accio 全通过。
+- `npm test`：unit / tools / mcp / alibaba / schema / team+market / library / updates / ops / demo / accio / sessions / connectors / market-remote / mcp-policy / channels 全通过。
+- v0.7.0 预览 CDP：会话删除、远程市场刷新/安装、MCP 绑定保存、团队派发事件、渠道添加/测试均通过；真实渠道/店铺/派发未验证。
 - Accio：`test/accio.mjs` 覆盖登录 URL/PKCE、token 交换（本地 mock）、刷新、userinfo、图片 SSE、视频提交/查询、本地网关 Basic Auth、模板/素材存储；预览模式 CDP 验证连接器登录、图片生成/选择/上传/回填 scImages。
 - 真实店铺：OAuth → 商品/类目/Schema → 图片上传 → 草稿创建 → 回读；订单列表/详情；token 刷新。
 - 仓库扫描：未发现真实凭据；`.gitignore` 排除测试附件文件名。
@@ -53,6 +59,9 @@
 | 本地网关密码 | 同机进程可读取 gateway-cli.json | 不打印、不复制、不入库；只向 127.0.0.1 发 Basic Auth | 限制本机用户权限；Accio Work 更改协议时重新适配 |
 | Accio 媒体接口与模型可能变更/限流 | 生成失败或模型不可用 | 原样显示网关错误，模型/比例可选；失败不写入素材 | 关注 Accio 版本变化；失败时切换模型/稍后重试 |
 | 详情图自动回填未确认 | 可能生成无效 XML 导致保存失败 | 已移除 detailImage 自动回填，只回填已验证的 scImages | 获取真实 Schema 后再补 |
+| 自动更新路径修复未经真机验证 | 若仍有路径/权限问题，更新可能失败 | 批处理纯 ASCII + 环境变量传路径；安装时重算目录并校验；失败回滚并写 `apply-update.log` | Windows 真机按中文路径/移动目录场景验证 |
+| 团队派发自动执行 | 自动调用模型并写入任务/群聊/渠道 | 需用户点击“派发执行”或 Telegram 授权 chat_id 触发；同一时间一个任务；结果写入任务板；无正式发布能力 | 只允许可信 chat_id；审查任务提示词与专家权限 |
+| 远程市场供应链 | 安装第三方技能/插件包可能含恶意指令 | 仅写入工作区、不自动执行；可选 SHA-256；界面显示来源 | 只使用可信索引 URL；安装前审查内容 |
 
 ## 5. 待补
 

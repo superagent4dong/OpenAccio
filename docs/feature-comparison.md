@@ -1,4 +1,4 @@
-# 功能对照表：accio work v0.44.2 vs OpenAccio 0.6.0
+# 功能对照表：accio work v0.44.2 vs OpenAccio 0.7.0
 
 状态：✅ 已实现（可跑通） · 🟡 部分实现（有替代/简化） · ⬜ 未实现。
 
@@ -13,13 +13,13 @@
 | 4 | 对话/会话 | 桌面聊天、搜索、跨设备观察、消息云同步 | DSH 会话（JSONL）+ headless/Web；**多会话并发** | 🟡 | 无跨设备/云同步；不同会话可同时运行 |
 | 5 | Agent 定制 | 角色/指令/能力集/头像/技能/插件绑定 | DSH Agent preset/指令 + 本仓库工具与提示词段 | 🟡 | 无可视化 Agent 编辑器 |
 | 6 | Agent 文件 | `agent-core/{SOUL,AGENTS,IDENTITY,MEMORY,USER,HEARTBEAT}.md` | DSH 指令/技能 + `MEMORY.md`（插件数据目录） | 🟡 | 未生成完整 agent-core 目录 |
-| 7 | Agent 团队 | Team Lead + 成员（≤10）、组聊、派发、共享任务板 | 团队页（名册/群聊/共享任务板/记忆）+ DSH `subagent`/`agent-team` | 🟡 | 本地协作层已实现；实际多 Agent 执行仍由 DSH 在对话中完成，未做自动派发编排 |
+| 7 | Agent 团队 | Team Lead + 成员（≤10）、组聊、派发、共享任务板 | 团队页（名册/群聊/共享任务板/记忆）+ DSH `subagent`/`agent-team` + 自动派发（关键词拆解、顺序执行、汇总通知） | 🟡 | 自动派发已实现（规则拆解、顺序、需 API Key）；非模型规划/并发；真实执行未验证 |
 | 8 | 技能 Skills | 官方/本地/上传、市场目录、自动提取、更新/分享 | DSH skills + `.openaccio/skills` + 本地技能市场（安装/卸载示例技能） | 🟡 | 无远程市场、自动提取、分享与版本更新 |
 | 9 | 插件 Plugins | 插件市场、安装/升级/卸载、插件内 MCP/CLI 工具 | DSH bundle/plugin + 插件页市场区（技能/MCP 预设/连接器目录） | 🟡 | 可安装技能与 MCP 预设；未做第三方插件安装/升级仓库 |
-| 10 | MCP | 自定义 server、OAuth（Google/GitHub/飞书/1688）、MCP apps | 连接器页配置 stdio / streamable-http，写入 DSH profile | ✅ | 已实测 MCP 工具调用；无 OAuth 向导 |
-| 11 | 连接器 | Shopify/eBay/TikTok Shop/1688 等 OAuth 店铺授权 | 阿里国际站真实链路已验证（OAuth/刷新/商品/类目/Schema/图片/草稿/订单）；Shopify 仅配置+测试；其他平台配置占位 | 🟡 | 阿里真实店铺已验证；正式发布未验证；非阿里连接器未实现实时 API |
+| 10 | MCP | 自定义 server、OAuth（Google/GitHub/飞书/1688）、MCP apps | 连接器页配置 stdio / streamable-http；按 Agent 绑定（独立 profile）+ stdio 工具白名单代理；健康检查（测试连接） | ✅ | 已实测工具调用与代理过滤；streamable-http 无工具级白名单；无 OAuth 向导 |
+| 11 | 连接器 | Shopify/eBay/TikTok Shop/1688 等 OAuth 店铺授权 | 阿里国际站真实链路已验证；Shopify Admin API（商品/订单/草稿）与 WooCommerce REST 客户端 + 加密密钥；Amazon/eBay/TikTok/1688 配置占位 | 🟡 | 阿里真实店铺已验证；Shopify/Woo 客户端已用 mock 测试、真实店铺未验证；其余平台未实现 API |
 | 12 | 定时任务 | cron/webhook/运行历史/推荐/采集与库存调度 | `accio_automation_create/list/run/toggle` + `openaccio tick [--execute]`（interval/daily/cron） | ✅ | 无 webhook/UI/历史报告；需本机定时器触发 |
-| 13 | IM 渠道 | 微信/钉钉/飞书/Telegram/Discord 等 | — | ⬜ | 未实现 |
+| 13 | IM 渠道 | 微信/钉钉/飞书/Telegram/Discord 等 | Telegram / Discord / 飞书 / 钉钉 / 企业微信 webhook 通知与测试；Telegram 入站轮询触发团队派发 | 🟡 | 个人微信无官方接口（用企业微信机器人）；其他渠道仅出站；真实 webhook 未验证 |
 | 14 | 浏览器自动化 | CDP + Chrome 扩展 + Patchright + 采购工具条 | DSH `web_search` / `web_fetch` | 🟡 | 无 CDP 接管、登录态浏览器、扩展 |
 | 15 | 文件/工作区/产物 | 工作区、artifact、OSS、本地数据表 | DSH 文件工具 + `.openaccio/artifacts/*.md` | ✅ | 无 OSS/本地数据表 |
 | 16 | 记忆 | MEMORY.md、L1/L2/L3 表、全局记忆 DSL | `accio_memory_save/search` + 团队页长期记忆保存/检索（MEMORY.md） | 🟡 | 无 L1-L3/云记忆/复杂召回排序 |
@@ -32,7 +32,7 @@
 | 23 | 同步 | 会话/消息云同步、云端配置 | 本地文件；git 可同步 | 🟡 | 无云端同步 |
 | 24 | 自动更新 | electron-updater | GitHub Releases 检查 + SHA-256 校验 + 重启替换 + 旧版备份/失败回滚；NSIS 安装器 | 🟡 | Windows 真机待验；安装器未签名 |
 | 25 | 观察/诊断 | `/debug/*` 85 条、日志上传、运行时诊断 | `openaccio doctor`、`openaccio status` | 🟡 | 无远程诊断/遥测 |
-| 26 | 测试 | 未知（未见公开测试） | `npm test`（unit/tools/mcp/alibaba/schema/team+market/library/updates/ops/demo/accio） + `npm run test:e2e`（真实模型） + 真实阿里 API | ✅ | 离线、渲染层 CDP、真实网关均已验证；Accio 媒体为 mock；Windows 真机未验证 |
+| 26 | 测试 | 未知（未见公开测试） | `npm test`（unit/tools/mcp/alibaba/schema/team+market/library/updates/ops/demo/accio/sessions/connectors/market-remote/mcp-policy/channels） + `npm run test:e2e`（真实模型） + 真实阿里 API | ✅ | 离线、渲染层 CDP、真实网关均已验证；Accio 媒体为 mock；Windows 真机未验证 |
 | 27 | 资料库 | 工作区/资料 | 双向编辑、保存、删除、revision 冲突检测与重试 | ✅ | 已实现 |
 | 28 | 发布运营闭环 | 工作台/看板/日报 | Schema 字段表单/XML 双向、草稿差异、草稿箱、确认发布/更新、批量队列、失败聚合与重试、审核同步、看板与日报 | ✅ | 字段表单/差异/重试已实现；正式发布/更新未真实执行 |
 | 29 | 桌面 UI 自动化 | 内置浏览器 + 页面操作 | sbroenne / CursorTouch MCP 预设、连接测试与工具数显示 | ✅ | 需安装对应 MCP；sbroenne 可一键下载，CursorTouch 需 uv |
@@ -42,7 +42,7 @@
 | 33 | 队列重试/失败聚合 | 未知 | auth/permission/validation/network/rate_limit/unknown 分类、退避重试、用户可见错误、手动重试 | ✅ | 自动重试需重新执行队列；Windows 任务计划未接 |
 | 34 | 团队协作 | Team Lead + 成员、组聊、共享任务板 | 团队页（名册/群聊/任务板/记忆）+ DSH agent-team | 🟡 | 本地协作层已实现；自动多 Agent 派发未实现 |
 | 35 | 插件/技能市场与连接器 | 官方市场 + 多平台 OAuth | 本地技能市场（4 个示例技能）、MCP 预设、连接器目录（Shopify 配置+测试；其余占位） | 🟡 | 非阿里连接器未实现实时 API；无远程市场 |
-| 36 | 安装器/签名 | 官方安装器/签名 | NSIS 安装器已构建（未签名）、签名脚本、GitHub Actions windows.yml（测试/打包/安装器/可选签名/静默安装卸载）、自动更新备份回滚 | 🟡 | 缺代码签名证书；CI 未实际运行；Windows 真机未验证 |
+| 36 | 安装器/签名 | 官方安装器/签名 | NSIS 安装器已构建（未签名）、签名脚本、GitHub Actions windows.yml、自动更新备份回滚；v0.7.0 修复更新路径（ASCII/环境变量/运行期目录） | 🟡 | 缺代码签名证书；CI 未实际运行；更新修复与安装器 Windows 真机未验证 |
 
 ## 当前差异（重点）
 
@@ -56,7 +56,7 @@
 
 ## 未实现项（清单）
 
-- IM 渠道（微信/钉钉/飞书/Telegram/Discord）与通知机器人的扫码/绑定/收发。
+- 全渠道入站（当前仅 Telegram 轮询；飞书/钉钉/企微需公网回调、Discord 需网关）、微信个人号（无官方接口）。
 - 非阿里平台 OAuth 与实时 API（Shopify 仅配置+测试；Amazon/eBay/TikTok Shop/1688 仅配置占位）。
 - 正式商品发布/更新（当前只创建草稿）。
 - 1688/Alibaba 商品与供应商搜索、AI 谈判、采购工具条。

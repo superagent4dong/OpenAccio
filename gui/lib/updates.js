@@ -73,4 +73,44 @@ async function fetchChecksum(url, { fetchImpl = fetch } = {}) {
   return text.trim().split(/\s+/)[0] || "";
 }
 
-module.exports = { parseVersion, compareVersions, checkForUpdate, downloadFile, fetchChecksum };
+/**
+ * 生成更新替换批处理。脚本内容保持纯 ASCII，所有路径通过环境变量传入（Windows 环境变量是 UTF-16，
+ * 中文/空格/括号路径都安全；旧实现把路径直接写进 ASCII 文件，中文路径会变成问号，导致“找不到文件”）。
+ * 安装目录由调用方在“执行安装时”从 process.execPath 重新计算，不使用下载时缓存的路径。
+ */
+function buildApplyUpdateBatch({ maxWaitSec = 120 } = {}) {
+  return [
+    "@echo off",
+    "setlocal EnableExtensions",
+    "set /a WAITED=0",
+    ":wait",
+    'tasklist /FI "PID eq %UPDATE_PID%" 2>nul | find "%UPDATE_PID%" >nul',
+    "if not errorlevel 1 (",
+    "  if %WAITED% GEQ %UPDATE_MAX_WAIT% goto failed",
+    "  set /a WAITED+=1",
+    "  timeout /t 1 /nobreak >nul",
+    "  goto wait",
+    ")",
+    'if not exist "%UPDATE_SOURCE_DIR%\\%UPDATE_EXE%" goto failed',
+    'if exist "%UPDATE_INSTALL_DIR%\\%UPDATE_EXE%" (',
+    '  if exist "%UPDATE_BACKUP_DIR%" rmdir /S /Q "%UPDATE_BACKUP_DIR%"',
+    '  xcopy /E /I /Y /Q "%UPDATE_INSTALL_DIR%\\*" "%UPDATE_BACKUP_DIR%\\" >nul 2>nul',
+    ")",
+    'xcopy /E /I /Y /Q "%UPDATE_SOURCE_DIR%\\*" "%UPDATE_INSTALL_DIR%\\" >nul 2>nul',
+    'if not exist "%UPDATE_INSTALL_DIR%\\%UPDATE_EXE%" goto rollback',
+    'start "" "%UPDATE_INSTALL_DIR%\\%UPDATE_EXE%"',
+    "endlocal",
+    "exit /b 0",
+    ":rollback",
+    'if exist "%UPDATE_BACKUP_DIR%\\" xcopy /E /I /Y /Q "%UPDATE_BACKUP_DIR%\\*" "%UPDATE_INSTALL_DIR%\\" >nul 2>nul',
+    ":failed",
+    '>>"%UPDATE_LOG%" echo [%DATE% %TIME%] update failed',
+    "endlocal",
+    "exit /b 1",
+  ].join("\r\n") + "\r\n";
+}
+function buildApplyUpdateEnv({ pid, exeName = "OpenAccio.exe", installDir, sourceRoot, backupDir, logFile, maxWaitSec = 120 }) {
+  return { UPDATE_PID: String(pid), UPDATE_EXE: exeName, UPDATE_INSTALL_DIR: installDir, UPDATE_SOURCE_DIR: sourceRoot, UPDATE_BACKUP_DIR: backupDir, UPDATE_LOG: logFile, UPDATE_MAX_WAIT: String(maxWaitSec) };
+}
+
+module.exports = { parseVersion, compareVersions, checkForUpdate, downloadFile, fetchChecksum, buildApplyUpdateBatch, buildApplyUpdateEnv };

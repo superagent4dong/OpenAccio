@@ -88,7 +88,7 @@ function saveMemory(workspace, input) {
 function listMemory(workspace) {
   const file = ensureMemory(workspace);
   const content = fs.readFileSync(file, "utf8");
-  return content.split(/^## /m).slice(1).map((block, index) => { const lines = block.trim().split("\n"); const tagsLine = lines[0].startsWith("tags:") ? lines.shift().slice(5).trim() : ""; return { id: String(index + 1), at: lines.shift() || "", tags: tagsLine ? tagsLine.split(/,\s*/) : [], text: lines.join("\n").trim() }; });
+  return content.split(/^## /m).slice(1).map((block, index) => { const lines = block.trim().split("\n"); const at = lines.shift() || ""; const tagsLine = (lines[0] || "").startsWith("tags:") ? lines.shift().slice(5).trim() : ""; return { id: String(index + 1), at, tags: tagsLine ? tagsLine.split(/,\s*/).filter(Boolean) : [], text: lines.join("\n").trim() }; });
 }
 function searchMemory(workspace, query, limit = 5) {
   const terms = String(query || "").toLowerCase().split(/\s+/).filter(Boolean);

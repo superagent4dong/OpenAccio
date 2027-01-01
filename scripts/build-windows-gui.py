@@ -54,6 +54,9 @@ def main():
         (app_dir / "lib" / "schema.js").write_text('module.exports = require("./schema.cjs");\n', encoding="utf-8")
         shutil.copy2(ROOT / "lib" / "accio-work.cjs", app_dir / "lib" / "accio-work.cjs")
         (app_dir / "lib" / "accio-work.js").write_text('module.exports = require("./accio-work.cjs");\n', encoding="utf-8")
+        for name in ("shopify", "woocommerce"):
+            shutil.copy2(ROOT / "lib" / f"{name}.cjs", app_dir / "lib" / f"{name}.cjs")
+            (app_dir / "lib" / f"{name}.js").write_text(f'module.exports = require("./{name}.cjs");\n', encoding="utf-8")
         bundle_dir = stage / "resources" / "openaccio-bundle"
         bundle_dir.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / "package.json", bundle_dir / "package.json")

@@ -16,8 +16,15 @@ const updates = require("./lib/updates.js");
 const ops = require("./lib/ops.js");
 const team = require("./lib/team.js");
 const market = require("./lib/marketplace.js");
+const remoteMarket = require("./lib/remote-market.js");
+const mcpPolicy = require("./lib/mcp-policy.js");
+const channels = require("./lib/channels.js");
+const teamRun = require("./lib/team-run.js");
 const schemaTools = require("./lib/schema.js");
 const accio = require("./lib/accio-work.js");
+const sessionSummary = require("./lib/sessions.js");
+const shopify = require("./lib/shopify.js");
+const woocommerce = require("./lib/woocommerce.js");
 const accioGateway = require("./lib/accio-gateway.js");
 const media = require("./lib/media.js");
 const { testMcpServer } = require("./lib/mcp-test.js");
@@ -390,6 +397,22 @@ ipcMain.handle("config:set", (_event, patch) => {
 
 ipcMain.handle("sessions:load", () => core.loadSessions(paths().userData));
 ipcMain.handle("sessions:save", (_event, data) => { core.saveSessions(paths().userData, data); return { ok: true }; });
+ipcMain.handle("sessions:delete", async (_event, payload = {}) => {
+  const id = String(payload.id || ""); if (!id) throw new Error("缺少会话 id");
+  const p = paths(); const store = core.loadSessions(p.userData);
+  const index = store.sessions.findIndex((s) => s.id === id);
+  if (index < 0) throw new Error("会话不存在");
+  const session = store.sessions[index];
+  if (chatChildren.has(id)) { try { killTree(chatChildren.get(id)); } catch { /* ignore */ } chatChildren.delete(id); }
+  let summary = null; let memorySaved = false; let memoryError = ""; let memoryFile = "";
+  try {
+    summary = sessionSummary.summarizeSession(session);
+    if (summary.messageCount > 0) { const saved = team.saveMemory(workspaceDir(), { tags: summary.tags, text: summary.text }); memorySaved = true; memoryFile = saved.file; }
+  } catch (error) { memoryError = String(error && error.message ? error.message : error); }
+  store.sessions.splice(index, 1);
+  core.saveSessions(p.userData, store);
+  return { ok: true, id, memorySaved, memoryError, memoryFile, messages: summary ? summary.messageCount : 0, sessions: store.sessions };
+});
 
 ipcMain.handle("workspace:info", () => {
   const p = paths();
@@ -417,6 +440,8 @@ ipcMain.handle("runtime:status", () => core.runtimeInfo({ userData: paths().user
 
 // ------------------------------------------------------------ IPC: MCP
 ipcMain.handle("mcp:list", () => readMcp());
+ipcMain.handle("mcp:policy-get", () => mcpPolicy.loadPolicy(workspaceDir()));
+ipcMain.handle("mcp:policy-save", (_event, payload) => mcpPolicy.savePolicy(workspaceDir(), payload || { agents: {} }));
 ipcMain.handle("mcp:save", (_event, servers) => {
   const p = paths();
   const saved = core.saveMcpServers(p.userData, servers);
@@ -523,40 +548,27 @@ ipcMain.handle("update:install", async () => {
   try {
     if (process.platform !== "win32") throw new Error("自动安装仅在 Windows 上可用");
     if (!updateState.path || !fs.existsSync(updateState.path)) throw new Error("尚未下载更新包");
-    const version = updateState.info.latestVersion;
-    const extractDir = path.join(paths().userData, "updates", version, "extracted");
+    const version = updateState.info && updateState.info.latestVersion;
+    if (!version) throw new Error("缺少更新版本信息，请重新检查更新");
+    const updateDir = path.join(paths().userData, "updates", version);
+    const extractDir = path.join(updateDir, "extracted");
+    fs.rmSync(extractDir, { recursive: true, force: true });
     extractNodeZip(updateState.path, extractDir);
     const exe = findFile(extractDir, "OpenAccio.exe", 3);
     if (!exe) throw new Error("更新包中未找到 OpenAccio.exe");
     const sourceRoot = path.dirname(exe);
-    const installDir = path.dirname(app.getPath("exe"));
-    const batch = path.join(paths().userData, "updates", version, "apply-update.cmd");
-    const backupDir = path.join(paths().userData, "updates", version, "backup");
-    const lines = [
-      "@echo off",
-      "setlocal",
-      "set \"BACKUP=" + backupDir + "\"",
-      ":wait",
-      "tasklist /FI \"PID eq " + process.pid + "\" 2>nul | find \"" + process.pid + "\" >nul",
-      "if not errorlevel 1 (",
-      "  timeout /t 1 /nobreak >nul",
-      "  goto wait",
-      ")",
-      "if exist \"%BACKUP%\" rmdir /S /Q \"%BACKUP%\"",
-      "xcopy /E /I /Y \"" + installDir + "\\*\" \"%BACKUP%\\\" >nul 2>nul",
-      "if errorlevel 1 goto launch",
-      "xcopy /E /I /Y \"" + sourceRoot + "\\*\" \"" + installDir + "\\\" >nul 2>nul",
-      "if errorlevel 1 (",
-      "  xcopy /E /I /Y \"%BACKUP%\\*\" \"" + installDir + "\\\" >nul 2>nul",
-      ")",
-      ":launch",
-      "start \"\" \"" + path.join(installDir, "OpenAccio.exe") + "\"",
-      "endlocal",
-    ];
-    fs.writeFileSync(batch, lines.join("\r\n") + "\r\n", "ascii");
-    spawn("cmd.exe", ["/c", "start", "", "/min", batch], { detached: true, stdio: "ignore", windowsHide: true }).unref();
-    setTimeout(() => app.quit(), 400);
-    return { ok: true, launching: true, backupDir };
+    // 安装目录在“执行安装时”重新计算：用户可能在下载后移动了程序目录（例如从 OneDrive\Lb 移到 OneDrive\桌面）。
+    const installDir = path.dirname(process.execPath);
+    if (!fs.existsSync(path.join(installDir, "OpenAccio.exe"))) throw new Error("当前安装目录无效：" + installDir);
+    const backupDir = path.join(updateDir, "backup");
+    const logFile = path.join(updateDir, "apply-update.log");
+    const batch = path.join(updateDir, "apply-update.cmd");
+    fs.writeFileSync(batch, updates.buildApplyUpdateBatch(), "ascii");
+    const env = { ...process.env, ...updates.buildApplyUpdateEnv({ pid: process.pid, installDir, sourceRoot, backupDir, logFile }) };
+    const child = spawn(process.env.ComSpec || "cmd.exe", ["/d", "/c", batch], { cwd: updateDir, env, detached: true, stdio: "ignore", windowsHide: true });
+    child.unref();
+    setTimeout(() => app.quit(), 500);
+    return { ok: true, launching: true, backupDir, installDir };
   } catch (error) {
     return { ok: false, error: String(error.message || error), fallbackPath: updateState.path || "" };
   }
@@ -843,6 +855,43 @@ ipcMain.handle("queue:run", async (_event, args = {}) => {
   return { ok: true, items: ops.loadQueue(ws) };
 });
 
+function connectorSecretFile() { return path.join(paths().userData, "connector-secrets.json"); }
+function loadConnectorSecrets() {
+  const data = core.readJson(connectorSecretFile(), {}); const out = {};
+  for (const [id, fields] of Object.entries(data)) { out[id] = {}; for (const [k, v] of Object.entries(fields || {})) { const value = decryptSecret(v); if (value) out[id][k] = value; } }
+  return out;
+}
+function saveConnectorSecret(id, patch) {
+  const data = core.readJson(connectorSecretFile(), {});
+  const current = data[id] && typeof data[id] === "object" ? data[id] : {};
+  for (const [k, v] of Object.entries(patch || {})) { if (typeof v !== "string") continue; const trimmed = v.trim(); if (trimmed === "") continue; current[k] = encryptSecret(trimmed); }
+  data[id] = current; core.writeJson(connectorSecretFile(), data);
+  return { ok: true, fields: Object.keys(current) };
+}
+function connectorConfig(id) { return market.loadConnectors(workspaceDir())[id] || {}; }
+function makeShopifyClient() { const cfg = connectorConfig("shopify"); const secrets = loadConnectorSecrets().shopify || {}; return new shopify.ShopifyClient({ shopDomain: cfg.shopDomain, apiVersion: cfg.apiVersion || "2024-10", accessToken: secrets.accessToken || process.env.OPENACCIO_SHOPIFY_ACCESS_TOKEN || "" }); }
+function makeWooClient() { const cfg = connectorConfig("woocommerce"); const secrets = loadConnectorSecrets().woocommerce || {}; return new woocommerce.WooClient({ baseUrl: cfg.baseUrl, consumerKey: secrets.consumerKey || process.env.OPENACCIO_WOOCOMMERCE_KEY || "", consumerSecret: secrets.consumerSecret || process.env.OPENACCIO_WOOCOMMERCE_SECRET || "" }); }
+function normalizeShopifyProduct(p) { return { id: String(p.id || ""), title: String(p.title || ""), status: String(p.status || ""), price: (p.variants && p.variants[0] && p.variants[0].price) || "" }; }
+function normalizeWooProduct(p) { return { id: String(p.id || ""), title: String(p.name || ""), status: String(p.status || ""), price: String(p.price || "") }; }
+ipcMain.handle("connector:secret-save", (_event, payload = {}) => { const id = String(payload.id || ""); if (!id) throw new Error("缺少连接器 id"); return saveConnectorSecret(id, payload.fields || {}); });
+ipcMain.handle("connector:products", async (_event, payload = {}) => {
+  const id = String(payload.id || ""); const limit = Math.min(Math.max(Number(payload.limit) || 10, 1), 50);
+  if (id === "shopify") { const items = (await makeShopifyClient().products({ limit })).map(normalizeShopifyProduct); return { ok: true, items }; }
+  if (id === "woocommerce") { const items = (await makeWooClient().products({ limit })).map(normalizeWooProduct); return { ok: true, items }; }
+  throw new Error("该连接器尚未实现商品读取：" + id);
+});
+ipcMain.handle("connector:orders", async (_event, payload = {}) => {
+  const id = String(payload.id || ""); const limit = Math.min(Math.max(Number(payload.limit) || 10, 1), 50);
+  if (id === "shopify") { const items = (await makeShopifyClient().orders({ limit })).map((o) => ({ id: String(o.id || ""), name: String(o.name || ""), status: String(o.financial_status || o.status || ""), total: String(o.total_price || ""), createdAt: o.created_at || "" })); return { ok: true, items }; }
+  if (id === "woocommerce") { const items = (await makeWooClient().orders({ limit })).map((o) => ({ id: String(o.id || ""), name: "#" + String(o.number || o.id || ""), status: String(o.status || ""), total: String(o.total || ""), createdAt: o.date_created || "" })); return { ok: true, items }; }
+  throw new Error("该连接器尚未实现订单读取：" + id);
+});
+ipcMain.handle("connector:create-draft", async (_event, payload = {}) => {
+  const id = String(payload.id || ""); const title = String(payload.title || "OpenAccio 测试草稿").trim();
+  if (id === "shopify") { const p = await makeShopifyClient().createDraftProduct({ title, price: payload.price || "0.00", bodyHtml: payload.bodyHtml || "" }); return { ok: true, product: { id: String(p.id || ""), title: String(p.title || title), status: String(p.status || "draft") } }; }
+  if (id === "woocommerce") { const p = await makeWooClient().createDraftProduct({ title, price: payload.price || "" }); return { ok: true, product: { id: String(p.id || ""), title: String(p.name || title), status: String(p.status || "draft") } }; }
+  throw new Error("该连接器尚未实现草稿创建：" + id);
+});
 // ------------------------------------------------------------ IPC: 团队 / 市场
 ipcMain.handle("team:state", () => team.teamState(workspaceDir()));
 ipcMain.handle("team:member-add", (_event, payload) => team.addMember(workspaceDir(), payload || {}));
@@ -856,7 +905,171 @@ ipcMain.handle("market:state", () => market.marketState(workspaceDir(), readMcp(
 ipcMain.handle("market:install-skill", (_event, id) => market.installSkill(workspaceDir(), String(id || "")));
 ipcMain.handle("market:uninstall-skill", (_event, id) => market.uninstallSkill(workspaceDir(), String(id || "")));
 ipcMain.handle("market:save-connector", (_event, payload = {}) => market.saveConnector(workspaceDir(), String(payload.id || ""), payload || {}));
-ipcMain.handle("market:test-connector", async (_event, payload = {}) => market.testConnector(workspaceDir(), String(payload.id || ""), process.env));
+ipcMain.handle("market:test-connector", async (_event, payload = {}) => {
+  const id = String(payload.id || "");
+  try {
+    if (id === "shopify") { const shop = await makeShopifyClient().shop(); return { ok: true, shop: { name: shop.name, domain: shop.myshopify_domain, currency: shop.currency } }; }
+    if (id === "woocommerce") { const items = await makeWooClient().products({ limit: 1 }); return { ok: true, shop: { name: "WooCommerce", products: items.length } }; }
+    return await market.testConnector(workspaceDir(), id, process.env);
+  } catch (error) { return { ok: false, error: String(error && error.message ? error.message : error) }; }
+});
+
+ipcMain.handle("market:remote-state", () => remoteMarket.remoteState(workspaceDir()));
+ipcMain.handle("market:remote-set-url", (_event, payload = {}) => remoteMarket.saveSettings(workspaceDir(), payload));
+ipcMain.handle("market:remote-fetch", async (_event, payload = {}) => { const ws = workspaceDir(); const settings = remoteMarket.loadSettings(ws); const indexUrl = String(payload.indexUrl || settings.indexUrl || "").trim() || settings.indexUrl; const result = await remoteMarket.fetchIndex({ indexUrl }); return { ok: true, indexUrl, index: result.index }; });
+ipcMain.handle("market:remote-install", async (_event, payload = {}) => { const ws = workspaceDir(); const result = await remoteMarket.installFromRemote(ws, { kind: String(payload.kind || ""), id: String(payload.id || ""), indexUrl: payload.indexUrl || undefined }); return { ...result, state: remoteMarket.remoteState(ws) }; });
+ipcMain.handle("market:remote-uninstall", (_event, payload = {}) => { const ws = workspaceDir(); const result = remoteMarket.uninstallItem(ws, { kind: String(payload.kind || ""), id: String(payload.id || "") }); return { ...result, state: remoteMarket.remoteState(ws) }; });
+// ------------------------------------------------------------ 消息渠道
+const channelSecretFields = { telegram: ["token"], discord: ["webhookUrl", "botToken"], feishu: ["webhookUrl", "secret"], dingtalk: ["webhookUrl", "secret"], wecom: ["webhookUrl"] };
+function channelsFile() { return path.join(paths().userData, "channels.json"); }
+function loadChannels() {
+  const data = core.readJson(channelsFile(), { channels: [] });
+  const list = Array.isArray(data.channels) ? data.channels : [];
+  return list.map((ch) => {
+    const secrets = {}; const raw = ch.secrets && typeof ch.secrets === "object" ? ch.secrets : {};
+    for (const [k, v] of Object.entries(raw)) { const val = decryptSecret(v); if (val) secrets[k] = val; }
+    return { id: String(ch.id || ""), kind: String(ch.kind || ""), name: String(ch.name || ""), enabled: ch.enabled !== false, events: Array.isArray(ch.events) ? ch.events : ["team.dispatch"], config: { ...(ch.config && typeof ch.config === "object" ? ch.config : {}), ...secrets } };
+  });
+}
+function persistChannels(list) {
+  const saved = list.map((ch) => {
+    const secretKeys = channelSecretFields[ch.kind] || []; const config = {}; const secrets = {};
+    for (const [k, v] of Object.entries(ch.config || {})) { if (secretKeys.includes(k)) { if (typeof v === "string" && v.trim()) secrets[k] = encryptSecret(v.trim()); } else config[k] = v; }
+    return { id: ch.id, kind: ch.kind, name: ch.name, enabled: ch.enabled !== false, events: ch.events || ["team.dispatch"], config, secrets };
+  });
+  core.writeJson(channelsFile(), { channels: saved }); return loadChannels();
+}
+function channelsForUi() {
+  return loadChannels().map((ch) => {
+    const secretKeys = channelSecretFields[ch.kind] || []; const config = {}; const has = {};
+    for (const [k, v] of Object.entries(ch.config)) { if (secretKeys.includes(k)) has[k] = Boolean(v); else config[k] = v; }
+    return { id: ch.id, kind: ch.kind, name: ch.name, enabled: ch.enabled, events: ch.events, config, has };
+  });
+}
+async function notifyChannels(event, text) {
+  const list = loadChannels().filter((ch) => ch.enabled && Array.isArray(ch.events) && ch.events.includes(event));
+  const results = [];
+  for (const ch of list) { try { await channels.sendChannel(ch, text); results.push({ id: ch.id, ok: true }); } catch (error) { results.push({ id: ch.id, ok: false, error: String(error && error.message ? error.message : error) }); } }
+  return results;
+}
+ipcMain.handle("channels:list", () => channelsForUi());
+ipcMain.handle("channels:add", (_event, payload = {}) => {
+  const kind = String(payload.kind || ""); if (!channels.KINDS.includes(kind)) throw new Error("未知渠道类型：" + kind);
+  const config = payload.config && typeof payload.config === "object" ? payload.config : {}; const clean = {};
+  for (const [k, v] of Object.entries(config)) { if (typeof v === "string") clean[k] = v.trim(); else if (typeof v === "boolean") clean[k] = v; }
+  if (kind === "telegram") clean.inbound = clean.inbound === true || clean.inbound === "true";
+  const ch = { id: "ch-" + kind + "-" + Date.now().toString(36), kind, name: String(payload.name || channels.KIND_LABELS[kind] || kind), enabled: payload.enabled !== false, events: Array.isArray(payload.events) && payload.events.length ? payload.events : ["team.dispatch"], config: clean };
+  try { channels.buildRequest(ch, "validation"); } catch (error) { throw new Error(String(error && error.message ? error.message : error)); }
+  const list = loadChannels(); list.push(ch); persistChannels(list);
+  return { ok: true, channels: channelsForUi() };
+});
+ipcMain.handle("channels:delete", (_event, payload = {}) => { const id = String(payload.id || ""); persistChannels(loadChannels().filter((c) => c.id !== id)); return { ok: true, channels: channelsForUi() }; });
+ipcMain.handle("channels:toggle", (_event, payload = {}) => { const list = loadChannels(); const ch = list.find((c) => c.id === String(payload.id || "")); if (!ch) throw new Error("渠道不存在"); ch.enabled = payload.enabled !== false; persistChannels(list); return { ok: true, channels: channelsForUi() }; });
+ipcMain.handle("channels:test", async (_event, payload = {}) => { const ch = loadChannels().find((c) => c.id === String(payload.id || "")); if (!ch) throw new Error("渠道不存在"); try { await channels.testChannel(ch); return { ok: true }; } catch (error) { return { ok: false, error: String(error && error.message ? error.message : error) }; } });
+
+// Telegram 入站轮询（getUpdates）；其他渠道仅出站通知（入站需要公网回调地址）
+let telegramPollBusy = false; let telegramOffset = 0;
+async function pollTelegram() {
+  if (telegramPollBusy) return; telegramPollBusy = true;
+  try {
+    const list = loadChannels().filter((c) => c.enabled && c.kind === "telegram" && (c.config.inbound === true || c.config.inbound === "true"));
+    for (const ch of list) {
+      const token = ch.config.token; if (!token) continue;
+      try {
+        const res = await fetch("https://api.telegram.org/bot" + token + "/getUpdates?timeout=0&offset=" + telegramOffset, { signal: AbortSignal.timeout(10000) });
+        if (!res.ok) continue;
+        const json = await res.json(); if (!json.ok || !Array.isArray(json.result)) continue;
+        for (const update of json.result) {
+          telegramOffset = Math.max(telegramOffset, Number(update.update_id || 0) + 1);
+          const msg = update.message || update.edited_message; if (!msg || !msg.chat || typeof msg.text !== "string") continue;
+          const chatId = String(msg.chat.id); const allowed = String(ch.config.allowedChatIds || "").split(/[\s,，]+/).filter(Boolean);
+          if (allowed.length > 0 && !allowed.includes(chatId)) continue;
+          if (teamDispatchRunning) { try { await channels.sendChannel(ch, "已有团队任务在执行，请稍后再发。"); } catch { /* ignore */ } continue; }
+          try { await channels.sendChannel(ch, "收到，已派发给团队：" + msg.text.slice(0, 200)); } catch { /* ignore */ }
+          dispatchTeamGoal(msg.text, { channelId: ch.id }).catch(() => {});
+        }
+      } catch { /* ignore poll errors */ }
+    }
+  } finally { telegramPollBusy = false; }
+}
+
+// ------------------------------------------------------------ 团队自动派发
+let teamDispatchRunning = false;
+function sendTeamDispatch(payload) { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("team-dispatch", payload || {}); }
+function runDshForAgent(agentId, taskText) {
+  const p = paths(); const config = core.loadConfig(p.userData, p.documents);
+  if (!config.apiKey || config.apiKey.trim() === "") return Promise.reject(new Error("未配置 DeepSeek API Key"));
+  const workspace = config.workspace; const runtime = core.runtimeInfo({ userData: p.userData, resourcesRoot: p.resourcesRoot });
+  if (!runtime.ready) return Promise.reject(new Error("AI 运行时未就绪"));
+  fs.mkdirSync(workspace, { recursive: true });
+  const safeAgent = String(agentId || "general").toLowerCase().replace(/[^a-z0-9_-]/g, "").replace(/^-+|-+$/g, "") || "general";
+  const resolvedMcp = mcpPolicy.resolveForAgent(mcpPolicy.loadPolicy(workspace), readMcp(), safeAgent);
+  const profileName = "openaccio-" + safeAgent;
+  core.ensureProfile({ bundleSrc: p.bundleSrc, dshHome: p.dshHome, mcpServers: resolvedMcp.servers, profileName, allowTools: resolvedMcp.allowTools, proxy: { nodeExe: runtime.nodeExe || "node", scriptPath: path.join(__dirname, "lib", "mcp-proxy.cjs") } });
+  const env = { ...process.env, DSH_HOME: p.dshHome, OPENACCIO_DATA_DIR: path.join(workspace, ".openaccio"), OPENACCIO_WORKSPACE: workspace };
+  let alibabaCfg = null; try { alibabaCfg = loadAlibaba(); } catch { /* ignore */ }
+  if (alibabaCfg) { try { Object.assign(env, alibabaEnv(alibabaCfg)); } catch { /* ignore */ } }
+  const args = ["--profile", profileName, "--json", "--approval-policy", "never", "--permission-mode", "danger-full-access"];
+  return new Promise((resolve, reject) => {
+    let child;
+    if (runtime.kind === "embedded") child = spawn(runtime.nodeExe, [runtime.dshBin, ...args], { cwd: workspace, env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+    else child = spawn("dsh", args, { cwd: workspace, env, shell: process.platform === "win32", windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+    let buffer = ""; let finalText = ""; let lastText = ""; let stderrTail = "";
+    const handleLine = (line) => { const t = line.trim(); if (!t || t[0] !== "{") return; try { const ev = JSON.parse(t); if (ev.type === "final" && typeof ev.text === "string") finalText = ev.text; else if (ev.type === "text" && typeof ev.text === "string") lastText = ev.text; } catch { /* ignore */ } };
+    child.stdout.on("data", (chunk) => { buffer += chunk.toString(); let i; while ((i = buffer.indexOf("\n")) >= 0) { handleLine(buffer.slice(0, i)); buffer = buffer.slice(i + 1); } });
+    child.stderr.on("data", (chunk) => { stderrTail = (stderrTail + chunk.toString()).slice(-2000); });
+    child.on("error", (error) => reject(new Error("启动团队任务失败：" + (error.message || error))));
+    child.on("close", (code) => { if (buffer.trim() !== "") handleLine(buffer); const text = (finalText || lastText || "").trim(); if (code === 0) resolve(text || "（已完成，无文本输出）"); else reject(new Error(text || stderrTail.trim().split(/\r?\n/).slice(-2).join(" ") || ("退出码 " + code))); });
+    child.stdin.write(taskText + "\n"); child.stdin.end();
+  });
+}
+async function dispatchTeamGoal(goal, options = {}) {
+  const text = String(goal || "").trim(); if (!text) throw new Error("团队目标不能为空");
+  if (teamDispatchRunning) throw new Error("已有团队任务在执行，请稍后再试");
+  teamDispatchRunning = true;
+  const ws = workspaceDir(); const channelId = options.channelId || "";
+  try {
+    const members = team.loadTeam(ws).members; const plan = teamRun.planGoal(text, members);
+    const memberById = new Map(members.map((m) => [m.id, m]));
+    const tasks = plan.map((p) => team.createTask(ws, { title: p.title, description: p.description, assignee: p.assignee, priority: "p2" }));
+    team.postMessage(ws, { author: "lead", role: "团队负责人", text: "收到目标，派发 " + tasks.length + " 个任务：" + plan.map((t) => "@" + t.assignee).join(" ") });
+    sendTeamDispatch({ phase: "plan", goal: text, tasks: tasks.map((t) => ({ id: t.id, title: t.title, assignee: t.assignee })) });
+    if (channelId) { try { const ch = loadChannels().find((c) => c.id === channelId); if (ch) await channels.sendChannel(ch, "已拆解 " + tasks.length + " 个子任务，开始执行…"); } catch { /* ignore */ } }
+    const failed = [];
+    for (let i = 0; i < tasks.length; i++) {
+      const task = tasks[i]; const member = memberById.get(task.assignee) || { id: task.assignee, name: task.assignee, role: "" };
+      team.updateTask(ws, task.id, { status: "doing" });
+      sendTeamDispatch({ phase: "start", taskId: task.id, assignee: task.assignee, title: task.title, index: i, total: tasks.length });
+      const rolePrompt = "你是 " + member.name + "（" + (member.role || member.id) + "）。" + (member.description || "") + (Array.isArray(member.skills) && member.skills.length ? " 擅长：" + member.skills.join("、") : "");
+      const prompt = rolePrompt + "\n\n团队目标：" + text + "\n\n你的子任务：" + task.title + "\n" + (plan[i] && plan[i].summary ? "请汇总前面各专家的产出，给出结论与下一步行动。" : (task.description || "")) + "\n\n请直接输出结果，不要重复目标原文。";
+      try {
+        const result = await runDshForAgent(task.assignee, prompt);
+        team.updateTask(ws, task.id, { status: "done", description: (task.description ? task.description + "\n\n" : "") + "结果：" + result });
+        team.postMessage(ws, { author: task.assignee, role: member.role || "", text: result.slice(0, 1500) });
+        sendTeamDispatch({ phase: "done", taskId: task.id, assignee: task.assignee, result: result.slice(0, 600) });
+        if (channelId) { try { const ch = loadChannels().find((c) => c.id === channelId); if (ch) await channels.sendChannel(ch, "【" + member.name + "】\n" + result.slice(0, 3500)); } catch { /* ignore */ } }
+      } catch (error) {
+        const msg = String(error && error.message ? error.message : error); failed.push(task.assignee);
+        team.updateTask(ws, task.id, { status: "blocked", description: (task.description ? task.description + "\n\n" : "") + "失败：" + msg });
+        team.postMessage(ws, { author: task.assignee, role: member.role || "", text: "执行失败：" + msg });
+        sendTeamDispatch({ phase: "failed", taskId: task.id, assignee: task.assignee, error: msg });
+      }
+    }
+    const finalTasks = team.loadTasks(ws).filter((t) => tasks.some((x) => x.id === t.id));
+    const summary = "团队目标执行" + (failed.length ? "完成（" + failed.length + " 个失败）" : "完成") + "：\n" + finalTasks.map((t) => "- [" + t.status + "] " + t.assignee + "：" + t.title).join("\n");
+    team.postMessage(ws, { author: "lead", role: "团队负责人", text: summary });
+    sendTeamDispatch({ phase: "complete", goal: text, summary });
+    await notifyChannels("team.dispatch", summary);
+    if (channelId) { try { const ch = loadChannels().find((c) => c.id === channelId); if (ch) await channels.sendChannel(ch, summary); } catch { /* ignore */ } }
+    return { ok: true, tasks: finalTasks.length, summary };
+  } finally { teamDispatchRunning = false; }
+}
+ipcMain.handle("team:dispatch", async (_event, payload = {}) => {
+  const goal = String(payload.goal || "").trim(); if (!goal) throw new Error("请输入团队目标");
+  if (teamDispatchRunning) throw new Error("已有团队任务在执行，请稍后再试");
+  dispatchTeamGoal(goal).catch((error) => sendTeamDispatch({ phase: "error", error: String(error && error.message ? error.message : error) }));
+  return { ok: true, started: true };
+});
 
 // ------------------------------------------------------------ IPC: 对话
 ipcMain.handle("chat:send", async (_event, payload) => {
@@ -871,11 +1084,17 @@ ipcMain.handle("chat:send", async (_event, payload) => {
   if (!runtime.ready) throw new Error("runtime-not-ready");
   const workspace = config.workspace;
   fs.mkdirSync(workspace, { recursive: true });
-  core.ensureProfile({ bundleSrc: p.bundleSrc, dshHome: p.dshHome, mcpServers: readMcp() });
+  // 按 Agent 绑定 MCP：每个 Agent 一个 DSH profile（openaccio-<agent>），只挂该 Agent 允许的 MCP；
+  // 有工具白名单的 stdio 服务通过 mcp-proxy.cjs 过滤 tools/list 与 tools/call。
+  const rawAgent = String(payload.agent || "general").toLowerCase().replace(/[^a-z0-9_-]/g, "");
+  const agentId = rawAgent || "general";
+  const resolvedMcp = mcpPolicy.resolveForAgent(mcpPolicy.loadPolicy(workspace), readMcp(), agentId);
+  const profileName = "openaccio-" + agentId;
+  core.ensureProfile({ bundleSrc: p.bundleSrc, dshHome: p.dshHome, mcpServers: resolvedMcp.servers, profileName, allowTools: resolvedMcp.allowTools, proxy: { nodeExe: runtime.nodeExe || "node", scriptPath: path.join(__dirname, "lib", "mcp-proxy.cjs") } });
   let alibabaCfg;
   try { alibabaCfg = await refreshAlibabaIfNeeded(); } catch (error) { console.error("[openaccio] alibaba refresh failed:", error); alibabaCfg = loadAlibaba(); }
   const permission = payload.permission === "workspace" ? "workspace-write" : "danger-full-access";
-  const args = ["--profile", "openaccio", "--json", "--approval-policy", "never", "--permission-mode", permission];
+  const args = ["--profile", profileName, "--json", "--approval-policy", "never", "--permission-mode", permission];
   if (typeof payload.dshSessionId === "string" && payload.dshSessionId.trim() !== "") args.push("--session-id", payload.dshSessionId.trim());
   const env = {
     ...process.env,
@@ -972,6 +1191,8 @@ app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   prepareProfile();
   createWindow();
+  setInterval(pollTelegram, 5000);
+  setTimeout(pollTelegram, 3000);
 });
 
 app.on("before-quit", () => {

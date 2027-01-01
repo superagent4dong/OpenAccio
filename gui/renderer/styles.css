@@ -80,6 +80,15 @@ button { cursor: pointer; }
 .session-row.active { background: #d9f2e5; }
 .session-title { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .session-time { color: var(--muted-2); font-size: 10.5px; flex: 0 0 auto; }
+.session-row-wrap { display: flex; align-items: center; gap: 2px; border-radius: 9px; }
+.session-row-wrap:hover { background: rgba(20, 184, 119, 0.08); }
+.session-row-wrap .session-row { flex: 1; min-width: 0; }
+.session-row-wrap .session-row:hover { background: transparent; }
+.session-row-wrap.active { background: #d9f2e5; }
+.session-row-wrap.active .session-row, .session-row-wrap.active .session-row:hover { background: transparent; }
+.session-del { border: 0; background: transparent; color: #9aa8a1; font-size: 15px; line-height: 1; padding: 5px 8px; border-radius: 8px; cursor: pointer; flex: 0 0 auto; }
+.session-del:hover { color: #c0392b; background: rgba(192, 57, 43, 0.08); }
+.session-notice { font-size: 10.5px; color: var(--muted); padding: 4px 10px; line-height: 1.5; }
 .expand-link { border: 0; background: transparent; color: var(--muted); font-size: 11px; padding: 4px 10px; text-align: left; }
 .expand-link:hover { color: var(--accent-strong); }
 

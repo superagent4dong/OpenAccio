@@ -30,6 +30,7 @@ OpenAccio 复刻了 accio work 的产品骨架——多 Agent 团队、技能、
 | [docs/feature-comparison.md](docs/feature-comparison.md) | 与 accio work 的功能对照、当前差异与未实现项 |
 | [docs/REA-accio-work.md](docs/REA-accio-work.md) | accio work v0.44.2 逆向分析 |
 | [docs/download-record.md](docs/download-record.md) | 下载来源、版本、哈希与运行环境 |
+| [docs/RELEASE-v0.7.0.md](docs/RELEASE-v0.7.0.md) | v0.7.0 发布说明（更新修复 / 会话删除记忆 / 远程市场 / MCP 绑定白名单 / Shopify / 消息渠道与团队派发） |
 | [docs/RELEASE-v0.6.0.md](docs/RELEASE-v0.6.0.md) | v0.6.0 发布说明（Accio Work 登录 / 媒体生成 / 模板 / 上传闭环 / Windows CI） |
 | [docs/RELEASE-v0.5.0.md](docs/RELEASE-v0.5.0.md) | v0.5.0 发布说明（真实店铺链路 / Schema 表单 / 团队 / 市场 / 安装器） |
 | [docs/RELEASE-v0.4.0.md](docs/RELEASE-v0.4.0.md) | v0.4.0 发布说明（自动更新 / 资料库 / 运营闭环 / MCP UI 自动化） |
@@ -49,7 +50,7 @@ OpenAccio 复刻了 accio work 的产品骨架——多 Agent 团队、技能、
 
 ## 下载桌面版（Windows，推荐）
 
-1. 到 [Releases](../../releases) 下载 **`OpenAccio-0.6.0-windows-x64.zip`**（便携包）并解压；或下载 **`OpenAccio-Setup-0.6.0-x64.exe`** 安装器（未签名，SmartScreen 可能提示）。
+1. 到 [Releases](../../releases) 下载 **`OpenAccio-0.7.0-windows-x64.zip`**（便携包）并解压；或下载 **`OpenAccio-Setup-0.7.0-x64.exe`** 安装器（未签名，SmartScreen 可能提示）。
 2. 双击 **`OpenAccio.exe`**（安装器会自动创建快捷方式）。
 3. 首次启动会出现设置页：填写 **DeepSeek API Key** → 确认工作目录 → 点击 **「一键安装运行时」**（需联网，下载 DSH 依赖约 800MB，通常 1-3 分钟）。
 4. 安装完成后即可在界面里派活；所有数据保存在工作目录的 `.openaccio/`。
@@ -71,6 +72,13 @@ OpenAccio 复刻了 accio work 的产品骨架——多 Agent 团队、技能、
 - **团队**：多 Agent 名册、群聊、共享任务板（与 `accio_task_*` 共用任务文件）、长期记忆检索
 - **插件与市场**：技能安装/卸载、MCP 预设、平台连接器目录（Shopify 仅配置+测试；Amazon/eBay/TikTok/1688 仅配置占位）
 - **Windows 安装器**：NSIS 安装器（未签名）+ 便携 ZIP；自动更新带旧版备份与失败回滚
+- **会话删除 + 记忆归档**：侧栏删除会话（×）前自动整理标题、用户关注点与助手结论，写入 `.openaccio/memory/MEMORY.md`；运行中会话先取消
+- **远程插件/技能市场**：插件页配置索引 URL，拉取并安装/更新/卸载技能与插件包（sha256、路径校验、版本跟踪）
+- **MCP 按 Agent 绑定与工具白名单**：每个 Agent 独立 DSH profile 只挂允许的 MCP；stdio 服务经白名单代理过滤 `tools/list` 与 `tools/call`
+- **Shopify / WooCommerce 正式 API**：加密保存 token/keys，读取商品/订单、创建草稿商品、测试连接（Amazon/eBay/TikTok/1688 仍为配置占位）
+- **消息渠道**：Telegram / Discord / 飞书 / 钉钉 / 企业微信配置、测试与团队派发通知；Telegram 支持入站自动派发
+- **团队自动派发**：目标 → 关键词拆解子任务 → 每位专家独立 DSH 会话顺序执行 → 汇总到群聊/任务板/渠道
+- **自动更新修复**：批处理纯 ASCII + 环境变量传路径，安装时重新计算当前程序目录并校验 exe，替换失败回滚
 - **桌面 UI 自动化 MCP**：连接器页一键安装 sbroenne Windows MCP，或添加 CursorTouch（需 uv），带连接测试与工具数显示
 - **自动更新**：启动/每 6 小时检查 GitHub Releases，提示下载（SHA-256 校验）与重启安装
 - **上游跟进**：每周自动检查 DSH npm 与 accio work 版本，生成 issue
@@ -197,6 +205,7 @@ OpenAccio/
 
 ## 验证记录
 
+- **v0.7.0 新增**：修复更新找不到旧路径（ASCII/环境变量/运行期路径 + 回滚）；会话删除并提取重点写 MEMORY.md（修 tags 解析与 chatCancel 参数转发）；远程技能/插件市场；MCP 按 Agent profile 绑定 + stdio 白名单代理；Shopify/WooCommerce 客户端与密钥加密；Telegram/Discord/飞书/钉钉/企微渠道与团队自动派发；`npm test` 新增 sessions/connectors/market-remote/mcp-policy/channels；预览 CDP 验证上述 UI；**Windows 真机更新安装、真实店铺/渠道/模型派发未验证**。
 - **v0.6.0 新增**：Accio Work OAuth PKCE 登录 + token 加密存储/刷新 + userinfo；Accio 本地网关 seller tools 列出/调用；图片 SSE 生成与视频异步提交/查询、模板库与素材库；生成→选择→上传图片银行→scImages→Schema XML→草稿链路；`npm test` 新增 `test/accio.mjs`；预览模式 CDP 全链路通过。**真实 Accio token 未取得，媒体生成未真实验证；本地网关未在 Accio Work 运行时验证。**
 - **v0.5.0 新增**：真实店铺链路全通（OAuth 修复、token 刷新、137 商品、Schema 49 字段、图片上传、草稿 `product_id=1602075661489`、订单 1021 笔）；`npm test` 新增 `test/schema.mjs` 与 `test/team.mjs`；渲染层 CDP 验证团队任务、技能安装、Schema 字段表单与价格阶梯；NSIS 安装器构建；真实返回差异与安全审计/兼容性矩阵见 docs。
 
@@ -223,14 +232,18 @@ OpenAccio/
 - Schema 字段表单覆盖通用输入/下拉/多选/复杂分组/重复组；图片字段需要填写 `URL|fileId`（来自上传接口）；平台级校验仍以接口返回为准。
 - 图片/视频走 Accio Work 媒体接口：需要 Accio 登录 token（真实登录被滑块验证码阻断，尚未取得）；本地网关 seller tools 需要本机 Accio Work 运行且已登录，否则无法用 Accio 身份操作阿里后台。
 - 详情图（detailImage）自动回填未实现：只自动回填主图 scImages，详情图需在 Schema 表单手动补充（未确认真实类目 detailImage 结构）。
-- 无 IM 渠道、无云同步与配额。
+- 消息渠道：Telegram/Discord/飞书/钉钉/企业微信支持出站通知；仅 Telegram 支持入站轮询自动派发；个人微信无官方个人号接口（使用企业微信机器人）；无云同步与配额。
+- 团队自动派发为关键词规则拆解、顺序执行、同一时间一个团队任务；不是模型自主规划，也不并发执行。
+- 远程市场默认索引依赖 GitHub raw；插件包是工作区文件/提示词包，不会自动注入 DSH 插件加载器。
+- MCP 工具白名单仅对 stdio 服务生效（代理过滤 tools/list 与 tools/call）；streamable-http 仅支持按 Agent 绑定。
+- 自动更新路径修复已通过单测与静态检查，但尚未在 Windows 真机实跑更新/回滚；安装器仍未签名。
 - 桌面 UI 自动化 MCP：sbroenne 可一键下载安装；CursorTouch 需要本机先安装 `uv`（`uvx windows-mcp serve`），否则测试会提示找不到命令。
 - 自动更新在 Windows 上通过批处理替换文件并重启，**尚未在 Windows 真机验证**；失败时可手动下载 Release ZIP 覆盖安装。
 - 选品/供应商评分是确定性算法（输入驱动），不接实时市场数据。
 - 无桌面托盘与设备配对；自动化依赖本机 `openaccio tick`（Windows 任务计划程序触发）。
 - 目标平台仅 Windows 10/11 x64；桌面版与 CLI 的 Windows 真机验收尚未完成。
 - 桌面版首次安装 DSH 依赖需要网络；若 npm 安装失败，设置页会显示日志。
-- 桌面版部分页面为占位（手机遥控电脑、消息渠道）。
+- 桌面版部分页面为占位（手机遥控电脑）。
 - 详细清单见 [docs/feature-comparison.md](docs/feature-comparison.md)。
 
 ## 路线图
@@ -241,9 +254,9 @@ OpenAccio/
 - **v0.4.0** 发布与运营闭环、资料库双向读写、自动更新、桌面 UI 自动化 MCP、上游跟进
 - **v0.5.0** 真实店铺链路、Schema 字段表单、团队/市场、NSIS 安装器（已发布）
 - **v0.6.0** Accio Work 登录、图片/视频生成、模板库、上传与 Schema 闭环、Windows CI（已发布；真实媒体/网关与 Windows 真机待验）
-- **v0.6.1** Windows 真机验收（安装 → 授权 → 草稿 → 更新 → 卸载）+ 代码签名（缺证书/真机）
-- **v0.7.0** 数据同步与自动化（商品/订单定时同步、离线查询、多店铺、日报）
-- **v0.8.0** 消息渠道与协作、多 Agent 团队执行
+- **v0.7.0** 更新修复、会话删除记忆、远程市场、MCP 绑定白名单、Shopify/WooCommerce、消息渠道、团队自动派发（已发布；真实平台/渠道/派发与 Windows 真机待验）
+- **v0.7.1** Windows 真机验收（安装 → 授权 → 草稿 → 更新 → 卸载）+ 代码签名（缺证书/真机）
+- **v0.8.0** 数据同步与自动化（商品/订单定时同步、离线查询、多店铺、日报）
 - **v0.9.0** 插件/技能生态、更多平台连接器
 - **v1.0.0** 稳定版（代码签名、安装器真机验收、安全审计）
 
