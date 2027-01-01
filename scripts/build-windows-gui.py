@@ -52,6 +52,8 @@ def main():
         (app_dir / "lib" / "alibaba.js").write_text('module.exports = require("./alibaba.cjs");\n', encoding="utf-8")
         shutil.copy2(ROOT / "lib" / "schema.cjs", app_dir / "lib" / "schema.cjs")
         (app_dir / "lib" / "schema.js").write_text('module.exports = require("./schema.cjs");\n', encoding="utf-8")
+        shutil.copy2(ROOT / "lib" / "accio-work.cjs", app_dir / "lib" / "accio-work.cjs")
+        (app_dir / "lib" / "accio-work.js").write_text('module.exports = require("./accio-work.cjs");\n', encoding="utf-8")
         bundle_dir = stage / "resources" / "openaccio-bundle"
         bundle_dir.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / "package.json", bundle_dir / "package.json")

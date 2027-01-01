@@ -7,6 +7,7 @@ const path = require("node:path");
 const fs = require("node:fs");
 const http = require("node:http");
 const crypto = require("node:crypto");
+const { pathToFileURL } = require("node:url");
 const { spawn, spawnSync } = require("node:child_process");
 const core = require("./lib/core.js");
 const alibaba = require("./lib/alibaba.js");
@@ -16,6 +17,9 @@ const ops = require("./lib/ops.js");
 const team = require("./lib/team.js");
 const market = require("./lib/marketplace.js");
 const schemaTools = require("./lib/schema.js");
+const accio = require("./lib/accio-work.js");
+const accioGateway = require("./lib/accio-gateway.js");
+const media = require("./lib/media.js");
 const { testMcpServer } = require("./lib/mcp-test.js");
 
 app.setName("OpenAccio");
@@ -556,6 +560,140 @@ ipcMain.handle("update:install", async () => {
   } catch (error) {
     return { ok: false, error: String(error.message || error), fallbackPath: updateState.path || "" };
   }
+});
+
+
+// ------------------------------------------------------------ Accio Work 登录 / 媒体
+let accioLoginServer = null;
+let accioLoginPending = null;
+let accioLoginTimer = null;
+
+function accioWorkFile() { return path.join(paths().userData, "accio-work.json"); }
+function loadAccioWork() {
+  const data = core.readJson(accioWorkFile(), {});
+  let token = null;
+  try { const raw = decryptSecret(data.token); if (raw) token = JSON.parse(raw); } catch { token = null; }
+  return { token, user: data.user || null, utdid: String(data.utdid || ""), updatedAt: data.updatedAt || "" };
+}
+function saveAccioWork(patch) {
+  const current = loadAccioWork(); const next = { ...current, ...patch };
+  core.writeJson(accioWorkFile(), { user: next.user || null, utdid: next.utdid || "", updatedAt: new Date().toISOString(), token: next.token ? encryptSecret(JSON.stringify(next.token)) : null });
+  return next;
+}
+function accioWorkStatus() {
+  const cfg = loadAccioWork(); const token = cfg.token || {};
+  return { loggedIn: Boolean(token.accessToken), user: cfg.user || null, expiresAt: Number(token.expiresAt || 0), gateway: accioGateway.status() };
+}
+async function ensureAccioToken(force = false) {
+  const cfg = loadAccioWork(); let token = cfg.token;
+  if (!token || !token.accessToken) throw new Error("未登录 Accio Work，请在连接器页登录");
+  const near = token.expiresAt && token.expiresAt <= Date.now() + 120000;
+  if ((force || near) && token.refreshToken) {
+    const next = await accio.refreshToken({ accessToken: token.accessToken, refreshToken: token.refreshToken, utdid: cfg.utdid });
+    token = next; saveAccioWork({ token, utdid: cfg.utdid });
+  }
+  return token;
+}
+function sendAccioAuth(payload) { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("accio-auth", payload); }
+function accioCallbackPage(ok, message) { return `<!doctype html><html><head><meta charset="utf-8"><title>Accio Work</title><style>body{font-family:system-ui,sans-serif;background:#f6f8fa;color:#222;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}.card{background:#fff;padding:32px 40px;border-radius:16px;box-shadow:0 12px 40px rgba(0,0,0,.08);max-width:480px;text-align:center}h1{font-size:20px;margin:0 0 12px}p{color:#555;line-height:1.6;margin:0}</style></head><body><div class="card"><h1>${ok ? "Accio Work 登录成功" : "Accio Work 登录未完成"}</h1><p>${String(message || "").replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c]))}</p></div></body></html>`; }
+function closeAccioLoginServer() {
+  if (accioLoginTimer) { clearTimeout(accioLoginTimer); accioLoginTimer = null; }
+  if (accioLoginServer) { try { accioLoginServer.close(); } catch { /* ignore */ } accioLoginServer = null; }
+  accioLoginPending = null;
+}
+async function handleAccioCallback(req, res) {
+  try {
+    const url = new URL(req.url, `http://${req.headers.host || "127.0.0.1"}`);
+    if (url.pathname !== "/auth/callback") { res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }); res.end("Not found"); return; }
+    const code = url.searchParams.get("code"); const state = url.searchParams.get("state"); const error = url.searchParams.get("error") || url.searchParams.get("error_description");
+    const pending = accioLoginPending;
+    if (error) throw new Error(error);
+    if (!code) throw new Error("回调中没有 code");
+    if (!pending || !state || state !== pending.state) throw new Error("state 校验失败或登录已超时");
+    accioLoginPending = null;
+    const token = await accio.exchangeCode({ code, codeVerifier: pending.codeVerifier, redirectUri: pending.redirectUri, utdid: pending.utdid });
+    let user = null;
+    try { user = await accio.fetchUserInfo({ accessToken: token.accessToken, utdid: pending.utdid }); } catch { /* token 已有效；userinfo 可稍后重试 */ }
+    saveAccioWork({ token, user, utdid: pending.utdid });
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(accioCallbackPage(true, "已保存登录状态，可以关闭此页面并回到 OpenAccio。"));
+    sendAccioAuth({ ok: true, status: accioWorkStatus() });
+    if (accioLoginServer) { const s = accioLoginServer; accioLoginServer = null; setTimeout(() => { try { s.close(); } catch { /* ignore */ } }, 800); }
+  } catch (error) {
+    const message = String(error && error.message ? error.message : error);
+    res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(accioCallbackPage(false, message));
+    sendAccioAuth({ ok: false, error: message });
+    accioLoginPending = null;
+    if (accioLoginServer) { const s = accioLoginServer; accioLoginServer = null; setTimeout(() => { try { s.close(); } catch { /* ignore */ } }, 800); }
+  }
+}
+function listenAccioCallback() {
+  return new Promise((resolve, reject) => {
+    let port = 4097;
+    const attempt = () => {
+      if (port > 4125) { reject(new Error("无法找到空闲回调端口（4097-4125）；请关闭占用端口的程序")); return; }
+      const server = http.createServer(handleAccioCallback);
+      const onError = (error) => { server.removeListener("listening", onListening); if (error && error.code === "EADDRINUSE") { port += 1; attempt(); } else reject(error); };
+      const onListening = () => { server.removeListener("error", onError); resolve({ server, port }); };
+      server.once("error", onError); server.once("listening", onListening); server.listen(port, "127.0.0.1");
+    };
+    attempt();
+  });
+}
+ipcMain.handle("accio:status", () => accioWorkStatus());
+ipcMain.handle("accio:login", async () => {
+  if (accioLoginServer) closeAccioLoginServer();
+  const { server, port } = await listenAccioCallback();
+  accioLoginServer = server;
+  const cfg = loadAccioWork(); const utdid = cfg.utdid || accio.makeUtdid(); saveAccioWork({ utdid });
+  const login = accio.buildLogin({ port, language: "zh", utdid });
+  accioLoginPending = { ...login, startedAt: Date.now() };
+  accioLoginTimer = setTimeout(() => { if (accioLoginPending) { accioLoginPending = null; sendAccioAuth({ ok: false, error: "登录超时（10 分钟）" }); closeAccioLoginServer(); } }, 10 * 60 * 1000);
+  try { await shell.openExternal(login.loginUrl); } catch (error) { closeAccioLoginServer(); throw new Error("打开 Accio 登录页失败：" + String(error.message || error)); }
+  return { ok: true, loginUrl: login.loginUrl, port };
+});
+ipcMain.handle("accio:logout", () => { closeAccioLoginServer(); saveAccioWork({ token: null, user: null }); const status = accioWorkStatus(); sendAccioAuth({ ok: true, status }); return status; });
+ipcMain.handle("accio:refresh", async () => { const token = await ensureAccioToken(true); const status = accioWorkStatus(); sendAccioAuth({ ok: true, status }); return { ok: true, expiresAt: token.expiresAt, status }; });
+ipcMain.handle("accio:gateway-status", () => accioGateway.status());
+ipcMain.handle("accio:gateway-tools", async () => { const info = accioGateway.findGateway(); if (!info) throw new Error("未找到 Accio Work 本地网关；请先打开 Accio Work 并登录"); const result = await accioGateway.listTools(info); return { gateway: accioGateway.status(), ...result }; });
+ipcMain.handle("accio:gateway-call", async (_event, args = {}) => { const info = accioGateway.findGateway(); if (!info) throw new Error("未找到 Accio Work 本地网关；请先打开 Accio Work 并登录"); return accioGateway.callTool(info, args); });
+function withMediaFileUrl(asset) { return { ...asset, fileUrl: pathToFileURL(asset.path).href }; }
+ipcMain.handle("accio:media-generate", async (_event, args = {}) => {
+  const ws = workspaceDir(); const cfg = loadAccioWork(); const token = await ensureAccioToken();
+  const res = await accio.generateImage({ accessToken: token.accessToken, prompt: args.prompt, modelCode: args.modelCode, aspectRatio: args.aspectRatio, resolution: args.resolution, size: args.size, utdid: cfg.utdid });
+  const asset = await media.saveAsset(ws, { url: res.url, base64: res.base64, mimeType: res.mimeType, fileName: args.outputName, kind: "image" });
+  ops.appendAudit(ws, "accio.work.image.generate", { model: res.actualModel, file: asset.name });
+  return { ok: true, asset: withMediaFileUrl(asset), model: res.actualModel, requestedModel: res.requestedModel, fallbackApplied: res.fallbackApplied };
+});
+ipcMain.handle("accio:media-video-generate", async (_event, args = {}) => {
+  const ws = workspaceDir(); const cfg = loadAccioWork(); const token = await ensureAccioToken();
+  const res = await accio.generateVideo({ accessToken: token.accessToken, modelCode: args.modelCode, mode: args.mode, prompt: args.prompt, imageUrl: args.imageUrl, imageUrls: args.imageUrls, duration: args.duration, ratio: args.ratio, resolution: args.resolution, outputName: args.outputName, utdid: cfg.utdid });
+  ops.appendAudit(ws, "accio.work.video.generate", { taskId: res.taskId, model: args.modelCode || "" });
+  return { ok: true, taskId: res.taskId, raw: res.raw || {} };
+});
+function findVideoUrl(data) { return data && (data.videoUrl || data.video_url || data.url || data.result?.videoUrl || data.result?.video_url || data.data?.videoUrl || data.data?.video_url) || ""; }
+function videoSucceeded(data) { const status = String(data && (data.status || data.state || data.taskStatus || data.task_status || data.result?.status || "")).toLowerCase(); return Boolean(findVideoUrl(data)) || /succe|complete|done|finish/.test(status); }
+ipcMain.handle("accio:media-video-query", async (_event, args = {}) => {
+  const cfg = loadAccioWork(); const token = await ensureAccioToken(); const ws = workspaceDir();
+  const data = await accio.queryVideo({ accessToken: token.accessToken, taskId: args.taskId, utdid: cfg.utdid });
+  let asset = null; const url = findVideoUrl(data);
+  if (url && videoSucceeded(data)) { asset = await media.saveAsset(ws, { url, fileName: `video-${String(args.taskId || Date.now()).slice(0, 40)}`, kind: "video" }); }
+  return { ok: true, data, asset: asset ? withMediaFileUrl(asset) : null };
+});
+ipcMain.handle("accio:media-video-models", async () => { const cfg = loadAccioWork(); const token = await ensureAccioToken(); const data = await accio.videoModels({ accessToken: token.accessToken, utdid: cfg.utdid }); return { ok: true, models: data }; });
+ipcMain.handle("media:assets", () => media.listAssets(workspaceDir()).map(withMediaFileUrl));
+ipcMain.handle("media:templates", () => media.loadTemplates(workspaceDir()));
+ipcMain.handle("media:save-templates", (_event, templates) => media.saveTemplates(workspaceDir(), Array.isArray(templates) ? templates : []));
+ipcMain.handle("alibaba:upload-image", async (_event, args = {}) => {
+  const ws = workspaceDir(); const filePath = path.isAbsolute(args.path || "") ? args.path : path.resolve(ws, String(args.path || ""));
+  if (!filePath || !fs.existsSync(filePath)) throw new Error("图片不存在：" + String(args.path || ""));
+  const { client } = await withAlibabaClient();
+  const res = await client.uploadImage({ filePath, fileName: args.fileName });
+  const inner = res.upload_image_response || res; const rawUrl = inner.photobank_url || inner.url || "";
+  const url = rawUrl.startsWith("//") ? "https:" + rawUrl : rawUrl;
+  ops.appendAudit(ws, "alibaba.photobank.upload", { file: path.basename(filePath), fileId: inner.file_id || "" });
+  return { ok: true, file_id: String(inner.file_id || inner.image_id || ""), url, raw: inner };
 });
 
 // ------------------------------------------------------------ IPC: MCP 检测与预设

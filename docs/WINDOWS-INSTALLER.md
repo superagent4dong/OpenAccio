@@ -6,7 +6,7 @@
 python3 scripts/build-windows-gui.py
 ```
 
-输出：`release/OpenAccio-0.5.0-windows-x64.zip`（约 184MB）。
+输出：`release/OpenAccio-0.6.0-windows-x64.zip`。
 
 ## 2. NSIS 安装器
 
@@ -16,7 +16,7 @@ python3 scripts/build-windows-gui.py
 python3 scripts/build-windows-installer.py
 ```
 
-输出：`release/OpenAccio-Setup-0.5.0-x64.exe`（约 184MB）与 `.sha256`。
+输出：`release/OpenAccio-Setup-0.6.0-x64.exe` 与 `.sha256`。
 
 安装器行为：
 
@@ -24,7 +24,7 @@ python3 scripts/build-windows-installer.py
 - 创建桌面与开始菜单快捷方式；
 - 卸载删除程序目录与快捷方式，**保留** `%APPDATA%\OpenAccio` 中的工作区数据。
 
-当前已构建的 0.5.0 安装器为未签名；在 Windows 上首次运行可能触发 SmartScreen。
+当前构建的 0.6.0 安装器为未签名；在 Windows 上首次运行可能触发 SmartScreen。
 
 ## 3. 代码签名（需要证书）
 
@@ -34,7 +34,7 @@ python3 scripts/build-windows-installer.py
 
 ```bat
 set WINDOWS_CERT_SHA1=<证书 SHA-1 指纹>
-node scripts/sign-windows.mjs release\OpenAccio-Setup-0.5.0-x64.exe OpenAccio-0.5.0\OpenAccio.exe
+node scripts/sign-windows.mjs release\OpenAccio-Setup-0.6.0-x64.exe OpenAccio-0.6.0\OpenAccio.exe
 ```
 
 方式 B（PFX）：
@@ -42,16 +42,37 @@ node scripts/sign-windows.mjs release\OpenAccio-Setup-0.5.0-x64.exe OpenAccio-0.
 ```bat
 set WINDOWS_CERT_PFX=C:\secrets\openaccio.pfx
 set WINDOWS_CERT_PASSWORD=<证书密码>
-node scripts/sign-windows.mjs release\OpenAccio-Setup-0.5.0-x64.exe OpenAccio-0.5.0\OpenAccio.exe
+node scripts/sign-windows.mjs release\OpenAccio-Setup-0.6.0-x64.exe OpenAccio-0.6.0\OpenAccio.exe
 ```
 
 校验：
 
 ```bat
-signtool verify /pa /all release\OpenAccio-Setup-0.5.0-x64.exe
+signtool verify /pa /all release\OpenAccio-Setup-0.6.0-x64.exe
 ```
 
 当前构建未签名，因为本机没有代码签名证书。最小补充信息：证书存储中的 SHA-1 指纹，或 PFX 路径与密码；以及可用的时间戳服务器（默认 `http://timestamp.digicert.com`）。
+
+### 3.1 GitHub Actions 自动构建与签名
+
+`.github/workflows/windows.yml` 在 `windows-latest` 上执行：
+
+1. `npm test`
+2. `python scripts/build-windows-gui.py`
+3. 用 Python `zipfile` 校验 ZIP 内 `OpenAccio.exe`、`resources/app/lib/accio-work.cjs`、`accio-gateway.js`、`media.js` 等关键文件
+4. 安装 NSIS 并执行 `scripts/build-windows-installer.py`
+5. 如配置了 Secrets 则签名安装器并 `signtool verify /pa /all`
+6. 静默安装（`/S`）到 `%LOCALAPPDATA%\Programs\OpenAccio`，检查 `OpenAccio.exe` 与 `Uninstall.exe`，再静默卸载（`/S`）并确认目录删除
+7. 上传 ZIP、安装器与 `.sha256` 为构建产物
+
+签名所需 Secrets（都可选，不配置时跳过签名步骤）：
+
+| Secret | 说明 |
+|---|---|
+| `WINDOWS_CERT_PFX_BASE64` | `.pfx` 文件的 base64 |
+| `WINDOWS_CERT_PASSWORD` | `.pfx` 密码 |
+
+工作流只签名安装器；如要签名便携包内的 `OpenAccio.exe`，需在解压后签名再重新打包（或改用签名后的构建流水线）。CI 的 Windows runner 是虚拟机，不能替代 Windows 10/11 实体机/长期验收；工作流尚未在本仓库实际运行过。
 
 ## 4. 自动更新
 

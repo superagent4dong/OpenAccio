@@ -145,6 +145,8 @@
     ops: { dashboard: null, drafts: [], queue: [], schema: { title: "", catId: "", language: "en_US", publishType: "default", version: "trade.1.1", xml: "", productId: "", fields: [], required: [], values: {}, baseXml: "", diff: null, mode: "xml" }, error: "", notice: "", busy: false },
     team: { members: [], messages: [], tasks: [], memory: [], stats: {}, chatText: "", taskDraft: { title: "", assignee: "lead", priority: "p2", description: "" }, memberDraft: { name: "", role: "", description: "" }, memoryText: "", memoryTags: "", memoryResults: [], error: "", notice: "", loaded: false },
     market: { skills: [], mcp: [], connectors: [], error: "", notice: "", testResults: {}, loaded: false },
+    accioWork: { status: null, pending: false, error: "", notice: "", loginUrl: "", gatewayTools: [], gatewayToolName: "", gatewayArgs: "{}", gatewayResult: "", gatewayBusy: false },
+    media: { tab: "image", catId: "", prompt: "", model: "gemini-3-pro-image", aspectRatio: "1:1", resolution: "2K", duration: 8, ratio: "16:9", videoResolution: "720P", videoModel: "veo-3.1-fast-generate-001", templates: [], assets: [], selected: [], uploaded: {}, busy: false, videoTaskId: "", videoStatus: "", error: "", notice: "", facts: { product: "", scene: "", feature: "" }, templateId: "" },
     update: { info: null, downloaded: false, downloading: false, progress: 0, error: "" },
     confirm: null,
     mcpStatus: {},
@@ -377,7 +379,19 @@
       const mcp = state.mcpServers || [];
       const ali = state.alibaba || {};
       const status = ali.authorized ? "已授权" : ali.configured ? "未授权" : "未配置";
-      return '<div class="stage page">' + pageHead("连接器", "连接阿里国际站与 MCP 服务；配置保存后下一轮对话生效。") +
+      const aw = state.accioWork; const ast = aw.status || {}; const au = ast.user || {}; const gw = ast.gateway || {}; const gwTools = aw.gatewayTools || [];
+      const accioCard = '<div class="card" style="margin-bottom:14px"><div class="row"><div class="grow"><h3>Accio Work 账号</h3><p>使用 Accio Work 账户登录；登录后可调用 Accio 的图片/视频模型。若本机安装了 Accio Work 并已登录，还可通过其本地网关调用 seller tools 操作阿里国际站后台。</p></div><span class="pill' + (ast.loggedIn ? "" : " warn") + '">' + (ast.loggedIn ? "已登录" : "未登录") + '</span></div>' +
+        (aw.error ? '<div class="alert">' + esc(aw.error) + '</div>' : "") + (aw.notice ? '<div class="alert ok">' + esc(aw.notice) + '</div>' : "") +
+        (ast.loggedIn ? '<div class="hint">当前账号：' + esc(au.name || au.accioId || au.id || "Accio 用户") + (au.email ? " · " + esc(au.email) : "") + (ast.expiresAt ? " · token 到期 " + esc(new Date(ast.expiresAt).toLocaleString()) : "") + '</div>' : "") +
+        '<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px">' +
+          (!ast.loggedIn ? '<button class="btn small primary" data-action="accio-login"' + (aw.pending ? " disabled" : "") + '>' + (aw.pending ? "等待浏览器登录…" : "登录 Accio Work") + '</button>' : '<button class="btn small" data-action="accio-logout">退出 Accio Work</button><button class="btn small" data-action="accio-refresh">刷新 token</button>') +
+          '<button class="btn small" data-action="accio-status">刷新状态</button>' +
+        '</div>' +
+        (aw.pending ? '<div class="hint" style="margin-top:6px">浏览器已打开 Accio 登录页；完成登录后此卡片会自动更新。</div>' : "") +
+        '<div class="card" style="margin-top:12px;background:#fbfcfa"><div class="row"><div class="grow"><h4 style="margin:0">Accio Work 本地网关</h4><div class="sub">' + (gw.available ? "已发现网关：" + esc(gw.url) + (gw.accountName ? " · " + esc(gw.accountName) : "") : esc(gw.reason || "未发现本地网关")) + '</div>' + (gw.alibabaAccounts && gw.alibabaAccounts.length ? '<div class="hint">已连接阿里账户：' + esc(gw.alibabaAccounts.join("、")) + '</div>' : "") + '</div><button class="btn small" data-action="accio-gateway-tools"' + (aw.gatewayBusy ? " disabled" : "") + '>' + (aw.gatewayBusy ? "加载中…" : "加载 seller tools") + '</button></div>' +
+          (gwTools.length ? '<div class="field" style="margin-top:8px"><label>Accio 网关工具（' + gwTools.length + '）</label><select data-field="accioWork.gatewayToolName">' + gwTools.map(function (t) { return '<option value="' + esc(t.name) + '"' + (aw.gatewayToolName === t.name ? " selected" : "") + '>' + esc(t.name) + (t.description ? " — " + esc(t.description.slice(0, 80)) : "") + '</option>'; }).join("") + '</select></div><div class="field"><label>参数 JSON</label><textarea data-field="accioWork.gatewayArgs" rows="3">' + esc(aw.gatewayArgs || "{}") + '</textarea></div><button class="btn small primary" data-action="accio-gateway-call"' + (aw.gatewayBusy ? " disabled" : "") + '>调用网关工具</button>' + (aw.gatewayResult ? '<pre class="diff" style="margin-top:8px">' + esc(String(aw.gatewayResult).slice(0, 4000)) + '</pre>' : "") : '<div class="hint" style="margin-top:8px">点击“加载 seller tools”查看 Accio Work 提供的阿里国际站工具。</div>') +
+        '</div></div>';
+      return '<div class="stage page">' + pageHead("连接器", "连接阿里国际站、Accio Work 与 MCP 服务；配置保存后下一轮对话生效。") + accioCard +
         '<div class="card" style="margin-bottom:14px"><div class="row"><div class="grow"><h3>阿里国际站（ICBU）</h3><p>OAuth 授权后可读取商品/订单/类目、上传图片、按 schema 创建商品草稿；正式发布需二次确认并记审计。</p></div><span class="pill' + (ali.authorized ? "" : " warn") + '">' + status + '</span></div><div class="meta"><button class="btn small primary" data-action="alibaba-open">配置 / 授权</button>' + (ali.configured ? '<button class="btn small" data-action="alibaba-test">测试连接</button>' : "") + '</div></div>' +
         '<div class="card"><div class="row"><div class="grow"><h3>MCP 连接器</h3><p>本地 stdio 或远端 streamable-http；保存后写入 DSH profile，下一轮对话生效。桌面 UI 自动化 MCP（sbroenne / CursorTouch）可一键添加。</p></div><div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn small" data-action="mcp-install-sbroenne">安装 sbroenne Windows MCP</button><button class="btn small" data-action="mcp-add-cursortouch">添加 CursorTouch（需 uv）</button><button class="btn small primary" data-action="mcp-new">添加 MCP</button></div></div>' +
         (mcp.length === 0 ? '<div class="empty" style="padding:24px 8px"><div class="big">还没有 MCP 连接器</div><p>点击「添加 MCP」配置第一个服务。</p></div>' :
@@ -396,12 +410,30 @@
         (list.length === 0 ? '<div class="empty"><div class="big">还没有自动任务</div><p>在对话里告诉专家：「每天 9 点生成店铺简报」。</p></div>' : '<div>' + list.map((a) => '<div class="list-row"><div class="grow"><div class="title">' + esc(a.name) + '</div><div class="sub">' + esc(scheduleText(a.schedule)) + ' · 下次 ' + esc(a.nextRunAt || "-") + ' · 已运行 ' + (a.runCount || 0) + ' 次</div></div><button class="switch' + (a.enabled ? " on" : "") + '" data-action="automation" data-id="' + a.id + '" data-enabled="' + (a.enabled ? "true" : "false") + '" title="启用/暂停"></button></div>').join("") + '</div>') + '</div>';
     }
     if (state.view === "design") {
-      const items = [
-        ["Listing 草稿", "让内容与上架专家生成标题、五点描述与关键词", "进入对话", "给一个新品写 Listing 草稿"],
-        ["经营报告", "把选品结论或店铺简报保存为 Markdown", "进入对话", "把选品结论整理成一份报告"],
-        ["图片 / 视频", "当前版本未接入图片与视频生成模型", "未实现", ""],
-      ];
-      return '<div class="stage page">' + pageHead("设计", "内容与交付物工作台。") + '<div class="card-grid">' + items.map((c) => '<button class="card clickable" data-action="quick" data-text="' + esc(c[3]) + '"' + (c[3] ? "" : " disabled") + '><h3>' + esc(c[0]) + '</h3><p>' + esc(c[1]) + '</p><div class="meta"><span class="pill' + (c[3] ? "" : " off") + '">' + esc(c[2]) + '</span></div></button>').join("") + '</div></div>';
+      const m = state.media; const aw = state.accioWork.status || {}; const loggedIn = Boolean(aw.loggedIn);
+      const templateOptions = (m.templates || []).map(function (t) { return '<option value="' + esc(t.id) + '"' + (m.templateId === t.id ? " selected" : "") + '>' + esc(t.name) + ' · ' + esc(t.kind === "video" ? "视频" : "图片") + '</option>'; }).join("");
+      const assets = m.assets || [];
+      const selected = m.selected || [];
+      const assetHtml = assets.length ? assets.map(function (a) {
+        const isSel = selected.indexOf(a.name) >= 0; const up = m.uploaded && m.uploaded[a.name];
+        const preview = a.kind === "video" ? '<video src="' + esc(a.fileUrl || "") + '" controls style="width:100%;border-radius:8px;background:#111"></video>' : '<img src="' + esc(a.fileUrl || "") + '" alt="" style="width:100%;border-radius:8px;display:block" />';
+        return '<div class="media-card" style="border:1px solid ' + (isSel ? "#5b8def" : "#e2e9e4") + ';border-radius:12px;padding:8px;background:#fff"><div>' + preview + '</div><div class="row" style="margin-top:6px;gap:6px"><div class="grow" style="min-width:0"><div class="title" style="font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(a.name) + '</div><div class="hint">' + esc(a.kind) + ' · ' + Math.round((a.size || 0) / 1024) + ' KB' + (up ? ' · 已上传' : '') + '</div></div><button class="btn small' + (isSel ? " primary" : "") + '" data-action="media-select" data-name="' + esc(a.name) + '">' + (isSel ? "已选" : "选择") + '</button></div>' + (up ? '<div class="hint" style="margin-top:4px">file_id ' + esc(up.file_id || "") + '</div>' : '') + '</div>';
+      }).join("") : '<div class="empty" style="padding:20px">还没有生成素材</div>';
+      const imageControls = '<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px"><select data-field="media.model" style="width:220px"><option value="gemini-3-pro-image"' + (m.model === "gemini-3-pro-image" ? " selected" : "") + '>gemini-3-pro-image</option><option value="gemini-3.1-flash-image"' + (m.model === "gemini-3.1-flash-image" ? " selected" : "") + '>gemini-3.1-flash-image</option><option value="gpt-image-2"' + (m.model === "gpt-image-2" ? " selected" : "") + '>gpt-image-2</option></select><select data-field="media.aspectRatio" style="width:90px"><option value="1:1"' + (m.aspectRatio === "1:1" ? " selected" : "") + '>1:1</option><option value="4:5"' + (m.aspectRatio === "4:5" ? " selected" : "") + '>4:5</option><option value="3:4"' + (m.aspectRatio === "3:4" ? " selected" : "") + '>3:4</option><option value="16:9"' + (m.aspectRatio === "16:9" ? " selected" : "") + '>16:9</option></select><select data-field="media.resolution" style="width:80px"><option value="1K"' + (m.resolution === "1K" ? " selected" : "") + '>1K</option><option value="2K"' + (m.resolution === "2K" ? " selected" : "") + '>2K</option></select><button class="btn small primary" data-action="media-generate"' + (m.busy ? " disabled" : "") + '>' + (m.busy ? "生成中…" : "生成图片") + '</button></div>';
+      const videoControls = '<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px"><select data-field="media.videoModel" style="width:260px"><option value="veo-3.1-fast-generate-001"' + (m.videoModel === "veo-3.1-fast-generate-001" ? " selected" : "") + '>Veo 3.1 Fast (google-veo)</option><option value="happyhorse-1.0-t2v"' + (m.videoModel === "happyhorse-1.0-t2v" ? " selected" : "") + '>HappyHorse T2V</option><option value="happyhorse-1.0-i2v"' + (m.videoModel === "happyhorse-1.0-i2v" ? " selected" : "") + '>HappyHorse I2V</option><option value="gemini-omni-flash-preview"' + (m.videoModel === "gemini-omni-flash-preview" ? " selected" : "") + '>gemini-omni-flash-preview</option></select><input type="number" min="2" max="10" data-field="media.duration" value="' + esc(m.duration) + '" style="width:70px" /><select data-field="media.ratio" style="width:90px"><option value="16:9"' + (m.ratio === "16:9" ? " selected" : "") + '>16:9</option><option value="9:16"' + (m.ratio === "9:16" ? " selected" : "") + '>9:16</option><option value="1:1"' + (m.ratio === "1:1" ? " selected" : "") + '>1:1</option></select><select data-field="media.videoResolution" style="width:90px"><option value="720P"' + (m.videoResolution === "720P" ? " selected" : "") + '>720P</option><option value="1080P"' + (m.videoResolution === "1080P" ? " selected" : "") + '>1080P</option></select><button class="btn small primary" data-action="media-video-generate"' + (m.busy ? " disabled" : "") + '>' + (m.busy ? "提交中…" : "生成视频") + '</button></div>';
+      return '<div class="stage page">' + pageHead("设计 / 媒体生成", "使用 Accio Work 登录后的媒体模型生成商品素材；生成后选择、上传阿里图片银行，并回填到 Schema 表单。") +
+        (m.error ? '<div class="alert">' + esc(m.error) + '</div>' : "") + (m.notice ? '<div class="alert ok">' + esc(m.notice) + '</div>' : "") +
+        (!loggedIn ? '<div class="alert">尚未登录 Accio Work。请先到 <button class="btn small" data-action="nav" data-view="connectors">连接器</button> 登录，生成模型才能使用。</div>' : '<div class="hint">Accio Work 已登录：' + esc(((aw.user || {}).name || (aw.user || {}).accioId || "已授权")) + '</div>') +
+        '<div class="card" style="margin-top:10px"><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn small' + (m.tab === "image" ? " primary" : "") + '" data-action="media-tab" data-tab="image">图片生成</button><button class="btn small' + (m.tab === "video" ? " primary" : "") + '" data-action="media-tab" data-tab="video">视频生成</button><span class="hint">生成→选择→上传图片银行→Schema 草稿</span></div>' +
+          '<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:10px"><input data-field="media.catId" value="' + esc(m.catId || "") + '" placeholder="类目 cat_id（回填 Schema 用，可留空沿用运营页）" style="width:300px" /><select data-field="media.templateId" style="width:260px"><option value="">选择模板</option>' + templateOptions + '</select><button class="btn small" data-action="media-apply-template">应用模板</button><button class="btn small" data-action="media-save-template">保存当前为模板</button></div>' +
+          '<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px"><input class="grow" data-field="media.facts.product" value="' + esc(m.facts.product) + '" placeholder="产品名称/型号（模板变量 {product}）" /><input class="grow" data-field="media.facts.scene" value="' + esc(m.facts.scene) + '" placeholder="场景（{scene}）" /><input class="grow" data-field="media.facts.feature" value="' + esc(m.facts.feature) + '" placeholder="卖点/细节（{feature}）" /></div>' +
+          '<div class="field" style="margin-top:8px"><label>生成 Prompt</label><textarea data-field="media.prompt" rows="4" placeholder="描述商品、背景、光线、构图；不要编造认证、销量或价格">' + esc(m.prompt) + '</textarea></div>' +
+          (m.tab === "image" ? imageControls : videoControls) +
+          (m.tab === "video" && m.videoTaskId ? '<div class="row" style="margin-top:8px;gap:8px"><span class="hint">任务：' + esc(m.videoTaskId) + (m.videoStatus ? " · " + esc(m.videoStatus) : "") + '</span><button class="btn small" data-action="media-video-query">查询视频</button></div>' : "") +
+        '</div>' +
+        '<div class="split" style="align-items:start"><div class="card"><div class="row"><h3>素材库（' + assets.length + '）</h3><div class="row" style="gap:6px"><button class="btn small" data-action="media-refresh">刷新</button><button class="btn small" data-action="media-clear-selection">清空选择</button></div></div><div class="card-grid three" style="margin-top:8px">' + assetHtml + '</div><div class="row" style="gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn small primary" data-action="media-upload"' + (selected.length ? "" : " disabled") + '>上传所选到阿里图片银行</button><button class="btn small" data-action="media-apply-schema"' + (selected.length ? "" : " disabled") + '>应用到 Schema 表单</button></div></div>' +
+          '<div class="card"><h3>Listing 草稿</h3><p class="hint">生成图片后，选择图片 → 上传图片银行 → 应用到 Schema；随后到“运营”页创建平台草稿。视频接口已接入提交/查询，但阿里视频上传尚未验证。</p><div class="card-grid" style="grid-template-columns:1fr"><button class="card clickable" data-action="quick" data-text="给一个新品写 Listing 草稿"><h3>Listing 草稿</h3><p>让内容与上架专家生成标题、五点描述与关键词。</p><div class="meta"><span class="pill">进入对话</span></div></button><button class="card clickable" data-action="quick" data-text="把选品结论整理成一份报告"><h3>经营报告</h3><p>把选品结论或店铺简报保存为 Markdown。</p><div class="meta"><span class="pill">进入对话</span></div></button></div></div>' +
+        '</div></div>';
     }
     if (state.view === "phone") {
       return '<div class="stage page">' + pageHead("手机遥控电脑", "规划中的能力。") + '<div class="empty"><div class="big">手机遥控电脑尚未接入</div><p>当前版本请在 Windows 电脑上直接使用桌面端。</p></div></div>';
@@ -765,6 +797,15 @@
     render();
   });
 
+  if (api.onAccioAuth) {
+    api.onAccioAuth(function (payload) {
+      state.accioWork.pending = false;
+      if (payload && payload.status) state.accioWork.status = payload.status;
+      if (payload && payload.ok) { state.accioWork.notice = "Accio Work 登录成功"; state.accioWork.error = ""; }
+      else if (payload) { state.accioWork.error = String(payload.error || "Accio Work 登录失败"); }
+      render();
+    });
+  }
   if (api.onAlibabaAuth) {
     api.onAlibabaAuth(function (payload) {
       if (payload && payload.status) state.alibaba = payload.status;
@@ -823,6 +864,8 @@
     if (view === "operations") { await loadOps(); }
     if (view === "team") { await loadTeam(); }
     if (view === "plugins") { await loadMarket(); }
+    if (view === "connectors") { await loadAccioWorkStatus(); }
+    if (view === "design") { await loadMedia(); }
     render();
   }
 
@@ -892,6 +935,41 @@
   async function loadMarket() {
     try { const data = await api.marketState(); state.market = { ...state.market, ...data, loaded: true, error: "" }; }
     catch (error) { state.market.error = String(error && error.message ? error.message : error); }
+  }
+  async function loadAccioWorkStatus() {
+    try { state.accioWork.status = await api.accioStatus(); state.accioWork.error = ""; } catch (error) { state.accioWork.error = String(error && error.message ? error.message : error); }
+  }
+  async function loadMedia() {
+    try {
+      const results = await Promise.all([api.mediaAssets(), api.mediaTemplates()]);
+      state.media.assets = results[0] || []; state.media.templates = results[1] || []; state.media.error = "";
+    } catch (error) { state.media.error = String(error && error.message ? error.message : error); }
+  }
+  function mediaApplyTemplate(template) {
+    if (!template) return;
+    state.media.templateId = template.id;
+    state.media.tab = template.kind === "video" ? "video" : "image";
+    const facts = state.media.facts || {};
+    state.media.prompt = String(template.prompt || "").split("{product}").join(facts.product || "").split("{scene}").join(facts.scene || "").split("{feature}").join(facts.feature || "");
+    if (template.aspectRatio) state.media.aspectRatio = template.aspectRatio;
+    if (template.resolution) state.media.resolution = template.resolution;
+    if (template.duration) state.media.duration = template.duration;
+    if (template.ratio) state.media.ratio = template.ratio;
+    if (template.mode) state.media.mode = template.mode;
+  }
+  async function pollVideoTask(taskId, attempt) {
+    const n = Number(attempt || 0);
+    try {
+      const res = await api.accioVideoQuery({ taskId: taskId });
+      const data = res && res.data ? res.data : {};
+      const status = String(data.status || data.state || data.taskStatus || data.task_status || (res && res.asset ? "SUCCEEDED" : "处理中"));
+      state.media.videoStatus = status;
+      if (res && res.asset) { state.media.assets.unshift(res.asset); state.media.notice = "视频生成完成"; state.media.error = ""; state.media.videoTaskId = ""; }
+      else if (/fail|error|cancel|reject/i.test(status)) { state.media.error = "视频任务失败：" + status; state.media.videoTaskId = ""; }
+      else if (n < 40) { setTimeout(function () { pollVideoTask(taskId, n + 1); }, 5000); }
+      else { state.media.error = "视频生成超时，可稍后点击“查询视频”"; }
+      render();
+    } catch (error) { state.media.error = "查询视频失败：" + String(error && error.message ? error.message : error); render(); }
   }
 
   async function syncSchemaXml() {
@@ -1268,6 +1346,95 @@
       } catch (error) { state.market.error = "测试连接失败：" + String(error && error.message ? error.message : error); }
       render(); return;
     }
+    if (action === "accio-status") { await loadAccioWorkStatus(); render(); return; }
+    if (action === "accio-login") {
+      try { state.accioWork.pending = true; state.accioWork.error = ""; state.accioWork.notice = "正在打开 Accio 登录页…"; const res = await api.accioLogin(); state.accioWork.loginUrl = (res && res.loginUrl) || ""; state.accioWork.notice = "浏览器已打开 Accio 登录页，请完成登录"; }
+      catch (error) { state.accioWork.pending = false; state.accioWork.error = "启动 Accio 登录失败：" + String(error && error.message ? error.message : error); }
+      render(); return;
+    }
+    if (action === "accio-logout") {
+      try { state.accioWork.pending = false; await api.accioLogout(); state.accioWork.gatewayTools = []; state.accioWork.gatewayResult = ""; await loadAccioWorkStatus(); state.accioWork.notice = "已退出 Accio Work"; } catch (error) { state.accioWork.error = String(error && error.message ? error.message : error); }
+      render(); return;
+    }
+    if (action === "accio-refresh") {
+      try { await api.accioRefresh(); await loadAccioWorkStatus(); state.accioWork.notice = "Accio token 已刷新"; } catch (error) { state.accioWork.error = String(error && error.message ? error.message : error); }
+      render(); return;
+    }
+    if (action === "accio-gateway-tools") {
+      state.accioWork.gatewayBusy = true; render();
+      try { const res = await api.accioGatewayTools(); state.accioWork.gatewayTools = (res && res.tools) || []; if (res && res.gateway) state.accioWork.status = { ...(state.accioWork.status || {}), gateway: res.gateway }; if (!state.accioWork.gatewayToolName && state.accioWork.gatewayTools[0]) state.accioWork.gatewayToolName = state.accioWork.gatewayTools[0].name; state.accioWork.notice = "已加载 " + state.accioWork.gatewayTools.length + " 个 Accio 网关工具"; state.accioWork.error = ""; }
+      catch (error) { state.accioWork.error = String(error && error.message ? error.message : error); }
+      state.accioWork.gatewayBusy = false; render(); return;
+    }
+    if (action === "accio-gateway-call") {
+      state.accioWork.gatewayBusy = true; render();
+      try {
+        const name = state.accioWork.gatewayToolName || (state.accioWork.gatewayTools[0] && state.accioWork.gatewayTools[0].name) || ""; if (!name) throw new Error("请先加载并选择网关工具");
+        const args = JSON.parse(state.accioWork.gatewayArgs || "{}"); const res = await api.accioGatewayCall({ name, arguments: args }); state.accioWork.gatewayResult = JSON.stringify(res, null, 2); state.accioWork.error = ""; state.accioWork.notice = "网关工具已返回结果";
+      } catch (error) { state.accioWork.error = "调用网关工具失败：" + String(error && error.message ? error.message : error); }
+      state.accioWork.gatewayBusy = false; render(); return;
+    }
+    if (action === "media-tab") { state.media.tab = el.dataset.tab === "video" ? "video" : "image"; render(); return; }
+    if (action === "media-apply-template") { const t = (state.media.templates || []).find(function (x) { return x.id === state.media.templateId; }); if (t) mediaApplyTemplate(t); render(); return; }
+    if (action === "media-save-template") {
+      const p = String(state.media.prompt || "").trim(); if (!p) { state.media.error = "先生成或填写 Prompt，再保存为模板"; render(); return; }
+      const t = { id: "custom-" + Date.now().toString(36), name: "自定义 · " + p.slice(0, 24), kind: state.media.tab, prompt: p, aspectRatio: state.media.aspectRatio, resolution: state.media.resolution, duration: Number(state.media.duration || 8), ratio: state.media.ratio, mode: state.media.tab === "video" ? "t2v" : undefined };
+      try { const next = [...(state.media.templates || []), t]; await api.mediaSaveTemplates(next); state.media.templates = next; state.media.notice = "模板已保存"; state.media.error = ""; } catch (error) { state.media.error = "保存模板失败：" + String(error && error.message ? error.message : error); }
+      render(); return;
+    }
+    if (action === "media-generate") {
+      if (!(state.accioWork.status || {}).loggedIn) { state.media.error = "请先在连接器页登录 Accio Work"; render(); return; }
+      const p = String(state.media.prompt || "").trim(); if (!p) { state.media.error = "请填写生成 Prompt"; render(); return; }
+      state.media.busy = true; state.media.error = ""; state.media.notice = "正在生成图片…"; render();
+      try { const res = await api.accioMediaGenerate({ prompt: p, modelCode: state.media.model, aspectRatio: state.media.aspectRatio, resolution: state.media.resolution }); if (res && res.asset) state.media.assets.unshift(res.asset); state.media.notice = "图片已生成" + (res && res.model ? "（" + res.model + "）" : ""); }
+      catch (error) { state.media.error = "图片生成失败：" + String(error && error.message ? error.message : error); }
+      state.media.busy = false; render(); return;
+    }
+    if (action === "media-video-generate") {
+      if (!(state.accioWork.status || {}).loggedIn) { state.media.error = "请先在连接器页登录 Accio Work"; render(); return; }
+      const p = String(state.media.prompt || "").trim(); if (!p) { state.media.error = "请填写生成 Prompt"; render(); return; }
+      state.media.busy = true; state.media.error = ""; state.media.notice = "正在提交视频任务…"; render();
+      try {
+        const res = await api.accioVideoGenerate({ modelCode: state.media.videoModel, mode: String(state.media.videoModel || "").indexOf("i2v") >= 0 ? "i2v" : "t2v", prompt: p, duration: Number(state.media.duration || 8), ratio: state.media.ratio, resolution: state.media.videoResolution });
+        state.media.videoTaskId = String((res && res.taskId) || ""); state.media.videoStatus = state.media.videoTaskId ? "已提交，等待生成" : "未返回任务 ID"; state.media.notice = "视频任务已提交"; if (state.media.videoTaskId) setTimeout(function () { pollVideoTask(state.media.videoTaskId, 0); }, 6000);
+      } catch (error) { state.media.error = "视频提交失败：" + String(error && error.message ? error.message : error); }
+      state.media.busy = false; render(); return;
+    }
+    if (action === "media-video-query") { if (!state.media.videoTaskId) { state.media.error = "没有可查询的视频任务"; render(); return; } state.media.notice = "正在查询视频任务…"; render(); await pollVideoTask(state.media.videoTaskId, 0); return; }
+    if (action === "media-select") { const name = el.dataset.name; const list = state.media.selected || []; const i = list.indexOf(name); if (i >= 0) list.splice(i, 1); else list.push(name); state.media.selected = list; render(); return; }
+    if (action === "media-clear-selection") { state.media.selected = []; render(); return; }
+    if (action === "media-refresh") { await loadMedia(); render(); return; }
+    if (action === "media-upload") {
+      const selected = (state.media.assets || []).filter(function (a) { return a.kind === "image" && (state.media.selected || []).indexOf(a.name) >= 0; });
+      if (!selected.length) { state.media.error = "请先选择图片"; render(); return; }
+      state.media.busy = true; state.media.error = ""; state.media.notice = "正在上传到阿里图片银行…"; render();
+      try { let done = 0; for (const a of selected) { const res = await api.alibabaUploadImage({ path: a.path, fileName: a.name }); state.media.uploaded = { ...(state.media.uploaded || {}), [a.name]: { file_id: String(res.file_id || ""), url: String(res.url || "") } }; done += 1; } state.media.notice = "已上传 " + done + " 张图片到阿里图片银行"; }
+      catch (error) { state.media.error = "上传失败：" + String(error && error.message ? error.message : error); }
+      state.media.busy = false; render(); return;
+    }
+    if (action === "media-apply-schema") {
+      const selected = (state.media.assets || []).filter(function (a) { return a.kind === "image" && (state.media.selected || []).indexOf(a.name) >= 0; });
+      if (!selected.length) { state.media.error = "请先选择图片"; render(); return; }
+      if (selected.some(function (a) { return !(state.media.uploaded || {})[a.name]; })) { state.media.error = "请先把所选图片上传到阿里图片银行"; render(); return; }
+      try {
+        let s = state.ops.schema;
+        if (!s.fields || !s.fields.length) {
+          const catId = String(s.catId || state.media.catId || "").trim();
+          if (!catId) throw new Error("请填写类目 cat_id（或先在运营页获取 Schema）");
+          s.catId = catId;
+          const res = await api.alibabaSchemaGet({ catId: catId, language: s.language, publishType: s.publishType, version: s.version }); s.fields = (res && res.fields) || []; s.required = (res && res.required) || []; s.xml = (res && res.data) || s.xml || "";
+        }
+        if (!s.fields.some(function (f) { return f.id === "scImages"; })) throw new Error("当前 Schema 不包含 scImages 字段，无法回填主图");
+        const scImages = {}; selected.slice(0, 6).forEach(function (a, i) { const u = state.media.uploaded[a.name]; scImages["scImages_" + i] = { __value__: u.url, __attrs__: { fileId: u.file_id } }; });
+        s.values = { ...(s.values || {}), scImages };
+        s.mode = "form"; s.diff = null;
+        state.view = "operations"; await syncSchemaXml();
+        state.media.notice = "已把所选图片填入 Schema 主图（scImages）并生成 XML；详情图请按类目 Schema 手动补充";
+        state.ops.notice = "已回填主图 scImages，可继续编辑并创建草稿";
+        render();
+      } catch (error) { state.media.error = "回填 Schema 失败：" + String(error && error.message ? error.message : error); render(); }
+      return;
+    }
     if (action === "team-member-add") {
       try { await api.teamAddMember(state.team.memberDraft || {}); state.team.memberDraft = { name: "", role: "", description: "" }; state.team.notice = "成员已添加"; state.team.error = ""; await loadTeam(); }
       catch (error) { state.team.error = "添加成员失败：" + String(error && error.message ? error.message : error); }
@@ -1332,6 +1499,8 @@
     if (t.dataset && t.dataset.field === "library.content") { state.library.content = t.value; state.library.dirty = true; return; }
     if (t.dataset && t.dataset.field && t.dataset.field.indexOf("ops.") === 0) { state.ops.schema[t.dataset.field.slice(4)] = t.value; return; }
     if (t.dataset && t.dataset.field && t.dataset.field.indexOf("team.") === 0) { setDeep(state.team, t.dataset.field.slice(5).split("."), t.value); return; }
+    if (t.dataset && t.dataset.field && t.dataset.field.indexOf("accioWork.") === 0) { setDeep(state.accioWork, t.dataset.field.slice(10).split("."), t.value); return; }
+    if (t.dataset && t.dataset.field && t.dataset.field.indexOf("media.") === 0) { setDeep(state.media, t.dataset.field.slice(6).split("."), t.value); return; }
     if (t.dataset && t.dataset.field === "confirm.text") { if (state.confirm) state.confirm.text = t.value; return; }
     if (t.dataset && t.dataset.field === "apiKey") state.config.apiKey = t.value;
     if (t.dataset && t.dataset.field === "workspace") state.config.workspace = t.value;
@@ -1341,6 +1510,8 @@
     if (updateSchemaFromInput(t)) return;
     if (t.dataset && t.dataset.field === "permission") state.config.permission = t.value;
     if (t.dataset && t.dataset.field && t.dataset.field.indexOf("team.") === 0) { setDeep(state.team, t.dataset.field.slice(5).split("."), t.value); return; }
+    if (t.dataset && t.dataset.field && t.dataset.field.indexOf("accioWork.") === 0) { setDeep(state.accioWork, t.dataset.field.slice(10).split("."), t.value); return; }
+    if (t.dataset && t.dataset.field && t.dataset.field.indexOf("media.") === 0) { setDeep(state.media, t.dataset.field.slice(6).split("."), t.value); return; }
     if (t.dataset && t.dataset.field === "mcp.transport") { render(); }
   });
   document.addEventListener("keydown", function (event) {
@@ -1378,11 +1549,13 @@
 
   // ------------------------------------------------------------- preview mock
   function createMockApi() {
-    const listeners = { event: [], done: [], log: [], rtlog: [], rtdone: [], auth: [], uprogress: [] };
+    const listeners = { event: [], done: [], log: [], rtlog: [], rtdone: [], auth: [], accio: [], uprogress: [] };
     const iso = nowIso();
     const mockDrafts = [{ id: "d1", title: "咖啡杯草稿", catId: "55", xml: "<itemSchema/>", status: "local", productId: "", updatedAt: iso }];
     const mockQueue = [{ id: "q1", draftId: "d1", action: "draft", status: "pending", attempts: 0, productId: "", error: "", createdAt: iso, updatedAt: iso }];
     const mockTeam = { members: [{ id: "lead", name: "Team Lead", role: "团队负责人", description: "统筹" }, { id: "content", name: "Content", role: "内容与 Listing", description: "文案" }], messages: [{ id: "m1", author: "lead", role: "团队", text: "欢迎使用团队群聊", at: iso, tags: [] }], tasks: [{ id: "t1", title: "优化主图", status: "todo", priority: "p2", assignee: "content", description: "示例任务" }], memory: [{ id: "1", at: iso, tags: ["demo"], text: "示例长期记忆" }] };
+    const mockAccio = { loggedIn: false, user: null, expiresAt: 0, gateway: { available: false, reason: "预览模式无本地 Accio 网关" } };
+    const mockMedia = { templates: [{ id: "main-white", name: "主图 · 白底", kind: "image", prompt: "Professional e-commerce product photo of {product}, pure white background, soft studio lighting", aspectRatio: "1:1", resolution: "2K" }], assets: [] };
     const mockMarket = { skills: [{ id: "listing-optimizer", name: "Alibaba Listing Optimizer", description: "优化标题与详情", installed: false }], mcp: [{ id: "sbroenne-windows", name: "sbroenne Windows MCP", action: "sbroenne", description: "桌面自动化", installed: false }], connectors: [{ id: "alibaba", name: "阿里国际站（ICBU）", status: "implemented", note: "在连接器页配置" }, { id: "shopify", name: "Shopify", status: "config", note: "仅配置/测试", fields: [{ key: "shopDomain", label: "店铺域名" }], config: {} }, { id: "amazon", name: "Amazon Seller", status: "planned", note: "规划中", fields: [{ key: "sellerId", label: "Seller ID" }], config: {} }] };
     const mockDashboard = { syncedAt: iso, products: 3, orders: 0, drafts: 1, published: 0, queuePending: 1, queueFailed: 0, errors: [], auditCount: 0, recentAudit: [], recentDrafts: mockDrafts, recentProducts: [{ id: "1001", title: "Mock Product", status: "approved" }], recentOrders: [] };
     const demo = { sessions: [
@@ -1428,7 +1601,7 @@
       updateStatus: async () => ({ currentVersion: "0.4.0", downloaded: false }),
       mcpTest: async () => ({ ok: true, tools: ["ui_screenshot", "ui_click"] }),
       mcpInstallSbroenne: async () => ({ ok: true, server: { id: "mcp-sbroenne-windows", name: "sbroenne-windows", transport: "stdio", command: "C:\\Tools\\windows-mcp\\Sbroenne.WindowsMcp.exe", args: [], env: {}, enabled: true } }),
-      alibabaSchemaGet: async () => ({"ok":true,"data":"<itemSchema><field id=\"productTitle\" type=\"input\"><rules><rule name=\"requiredRule\" value=\"true\"/></rules></field></itemSchema>","fields":[{"id":"productTitle","name":"Product name","type":"input","required":true},{"id":"power","name":"Power","type":"singleCheck","required":true,"options":[{"value":"1","displayName":"Electricity"},{"value":"2","displayName":"Manual"}]},{"id":"ladderPrice","name":"Price","type":"multiComplex","children":[{"id":"quantity","name":"MOQ","type":"input","required":true},{"id":"price","name":"Price","type":"input","required":true}]}],"required":["productTitle","power"]}),
+      alibabaSchemaGet: async () => ({"ok":true,"data":"<itemSchema><field id=\"productTitle\" type=\"input\"><rules><rule name=\"requiredRule\" value=\"true\"/></rules></field></itemSchema>","fields":[{"id":"productTitle","name":"Product name","type":"input","required":true},{"id":"power","name":"Power","type":"singleCheck","required":true,"options":[{"value":"1","displayName":"Electricity"},{"value":"2","displayName":"Manual"}]},{"id":"ladderPrice","name":"Price","type":"multiComplex","children":[{"id":"quantity","name":"MOQ","type":"input","required":true},{"id":"price","name":"Price","type":"input","required":true}]},{"id":"scImages","name":"Product images","type":"complex","children":[{"id":"scImages_0","name":"Product images","type":"input"}]}],"required":["productTitle","power"]}),
       alibabaSchemaAdd: async () => ({ product_id: "P-DRAFT-MOCK", biz_success: true }),
       alibabaSchemaUpdate: async () => ({ product_id: "P-MOCK", biz_success: true }),
       alibabaProductList: async () => ({ result: { total_item: 3, products: [{ id: "1001", subject: "Mock Product", status: "approved", category_id: "55" }] } }),
@@ -1447,7 +1620,7 @@
       queueClear: async () => mockQueue.splice(0, mockQueue.length),
       queueRun: async () => ({ ok: true, items: mockQueue }),
       queueRetry: async (id) => { const q = mockQueue.find(function (x) { return x.id === id; }); if (q) { q.status = "pending"; q.error = ""; q.failureKind = ""; q.attempts = 0; } return q || {}; },
-      alibabaSchemaBuild: async () => ({ ok: true, xml: "<itemSchema/>" }),
+      alibabaSchemaBuild: async (args) => { let xml = "<itemSchema>"; for (const id of Object.keys((args && args.values) || {})) { const v = args.values[id]; if (v && typeof v === "object" && !Array.isArray(v)) { xml += '<field id="' + id + '" type="complex">'; for (const k of Object.keys(v)) { const x = v[k]; if (x && typeof x === "object") { xml += '<field id="' + k + '" type="input"><value fileId="' + ((x.__attrs__ && x.__attrs__.fileId) || "") + '">' + ((x.__value__) || "") + '</value></field>'; } else { xml += '<field id="' + k + '"><value>' + (x == null ? "" : x) + '</value></field>'; } } xml += "</field>"; } else if (Array.isArray(v)) { xml += '<field id="' + id + '" type="multiComplex">' + v.map(function (it) { return '<complex-values>' + Object.keys(it || {}).map(function (k) { return '<field id="' + k + '"><value>' + (it[k] == null ? "" : it[k]) + '</value></field>'; }).join("") + '</complex-values>'; }).join("") + '</field>'; } else { xml += '<field id="' + id + '"><value>' + (v == null ? "" : v) + '</value></field>'; } } return { ok: true, xml: xml + "</itemSchema>" }; },
       alibabaSchemaValues: async () => ({ ok: true, values: {} }),
       alibabaSchemaDiff: async () => ({ ok: true, changed: false, added: 0, removed: 0, ops: [{ type: "same", text: "<itemSchema/>" }] }),
       teamState: async () => ({ members: mockTeam.members, messages: mockTeam.messages, tasks: mockTeam.tasks, memory: mockTeam.memory, stats: { members: mockTeam.members.length, messages: mockTeam.messages.length, openTasks: mockTeam.tasks.filter(function (t) { return t.status !== "done"; }).length, doneTasks: 0, memories: mockTeam.memory.length } }),
@@ -1463,6 +1636,21 @@
       marketUninstallSkill: async (id) => { const s = mockMarket.skills.find(function (x) { return x.id === id; }); if (s) s.installed = false; return s; },
       marketSaveConnector: async (payload) => { const c = mockMarket.connectors.find(function (x) { return x.id === payload.id; }); if (c) c.config = payload; return c; },
       marketTestConnector: async () => ({ ok: false, planned: true, error: "预览模式不连接外网" }),
+      accioStatus: async () => mockAccio,
+      accioLogin: async () => { setTimeout(function () { mockAccio.loggedIn = true; mockAccio.user = { name: "Demo Accio", email: "demo@example.com" }; mockAccio.expiresAt = Date.now() + 86400000; listeners.accio.forEach(function (fn) { fn({ ok: true, status: mockAccio }); }); }, 800); return { ok: true, loginUrl: "https://www.accio.com/login?client_id=accio-work", port: 4097 }; },
+      accioLogout: async () => { mockAccio.loggedIn = false; mockAccio.user = null; listeners.accio.forEach(function (fn) { fn({ ok: true, status: mockAccio }); }); return mockAccio; },
+      accioRefresh: async () => ({ ok: true, status: mockAccio }),
+      accioGatewayStatus: async () => mockAccio.gateway,
+      accioGatewayTools: async () => ({ gateway: mockAccio.gateway, tools: [] }),
+      accioGatewayCall: async (args) => ({ ok: true, preview: true, name: args.name, arguments: args.arguments }),
+      accioMediaGenerate: async (args) => { const svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"640\" height=\"640\"><rect width=\"100%\" height=\"100%\" fill=\"#eef5ff\"/><text x=\"50%\" y=\"48%\" text-anchor=\"middle\" font-size=\"28\" fill=\"#2f5d8a\">OpenAccio preview</text><text x=\"50%\" y=\"56%\" text-anchor=\"middle\" font-size=\"18\" fill=\"#6b7c8f\">" + String(args.modelCode || "image") + "</text></svg>"; const asset = { name: "preview-" + Date.now() + ".svg", path: "", fileUrl: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg), kind: "image", size: svg.length }; mockMedia.assets.unshift(asset); return { ok: true, asset: asset, model: args.modelCode }; },
+      accioVideoGenerate: async () => ({ ok: true, taskId: "preview-video-task" }),
+      accioVideoQuery: async () => ({ ok: true, data: { status: "FAILED", message: "预览模式不执行视频生成" }, asset: null }),
+      accioVideoModels: async () => ({ ok: true, models: [] }),
+      mediaAssets: async () => mockMedia.assets,
+      mediaTemplates: async () => mockMedia.templates,
+      mediaSaveTemplates: async (templates) => { mockMedia.templates = templates; return templates; },
+      alibabaUploadImage: async (args) => ({ ok: true, file_id: "preview-file", url: "https://img.example/preview.png", path: args.path }),
       onUpdateProgress: (cb) => listeners.uprogress.push(cb),
       onAlibabaAuth: (cb) => listeners.auth.push(cb),
       minimize: () => {}, maximize: () => {}, close: () => {},
@@ -1471,6 +1659,7 @@
       onChatLog: (cb) => listeners.log.push(cb),
       onRuntimeLog: (cb) => listeners.rtlog.push(cb),
       onRuntimeDone: (cb) => listeners.rtdone.push(cb),
+      onAccioAuth: (cb) => listeners.accio.push(cb),
       chatSend: async (payload) => {
         const send = (event) => listeners.event.forEach((fn) => fn({ sessionId: payload.sessionId, event }));
         setTimeout(() => send({ type: "session", sessionId: "session-mock-1" }), 30);

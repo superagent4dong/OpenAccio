@@ -1,4 +1,4 @@
-# OpenAccio 兼容性矩阵（v0.5.0）
+# OpenAccio 兼容性矩阵（v0.6.0）
 
 > 开发/构建环境：Linux x64（本机）；目标运行环境：Windows 10/11 x64。
 > “已验证”指本机真实执行；“代码支持”指已实现但未在对应真机跑过。
@@ -40,6 +40,12 @@
 | 代码签名 | 未完成 | 缺证书；脚本已提供 |
 | 技能市场/团队/任务/记忆 | 已测试 | 离线测试 + 界面 CDP 冒烟 |
 | 平台连接器 | 部分 | Shopify 仅配置+测试实现；Amazon/eBay/TikTok/1688 仅配置占位 |
+| Accio Work OAuth 登录 | 代码支持；真实登录未完成 | PKCE 登录 URL、回调服务器、token 交换/刷新/userinfo；无真实 token（滑块阻断）；mock 单测 + 预览 CDP 通过 |
+| Accio 媒体接口（图片 SSE / 视频异步） | 代码支持；真实调用未验证 | `lib/accio-work.cjs` + `test/accio.mjs`（本地 mock）；真实云端未验证 |
+| Accio 本地网关 seller tools | 代码支持；未真实验证 | `gui/lib/accio-gateway.js`；需本机 Accio Work 运行并登录 |
+| 模板库 / 素材库 | 已测试 | JSON 模板、`.openaccio/media/` 素材、保存/列表/变量替换 |
+| 生成→选择→上传图片银行→Schema 主图 | 代码支持；真实上传未验证 | 预览 mock 全链路通过；真实上传需重新授权阿里；详情图未自动回填 |
+| Windows CI | 已添加，未运行 | `.github/workflows/windows.yml`：测试、打包、安装器、可选签名、静默安装/卸载 |
 
 ## 已知不兼容/未验证
 
@@ -47,4 +53,7 @@
 - 32 位 Windows 未支持；安装器会拒绝非 x64。
 - 自动更新依赖对安装目录的写权限；per-user 安装默认有权限。
 - 未验证多显示器/高 DPI 下的桌面 UI；可后续在 Windows 真机跑截图检查。
+- Accio 登录页对 4098+ 回调端口的接受情况未验证（Accio Work 自身占用 4097）。
+- Accio 图片/视频真实返回结构、错误码、模型目录未在真实 token 下验证。
+- 本地网关 seller tools 的工具名/参数与实际可用性依赖 Accio Work 版本（0.44.2 分析）。
 

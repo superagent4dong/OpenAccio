@@ -1,0 +1,96 @@
+name: Windows Build
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Unit tests
+        run: npm test
+      - name: Build portable zip
+        run: python scripts/build-windows-gui.py
+      - name: Verify package contents
+        shell: python
+        run: |
+          import json, sys, zipfile
+          from pathlib import Path
+          v = json.loads(Path('package.json').read_text(encoding='utf-8'))['version']
+          z = zipfile.ZipFile(f'release/OpenAccio-{v}-windows-x64.zip')
+          names = set(z.namelist())
+          required = ['OpenAccio.exe', 'resources/app/main.js', 'resources/app/preload.js', 'resources/app/renderer/app.js', 'resources/app/lib/accio-work.cjs', 'resources/app/lib/accio-gateway.js', 'resources/app/lib/media.js', 'resources/app/lib/schema.cjs', 'resources/app/lib/team.js', 'resources/app/lib/marketplace.js', 'resources/openaccio-bundle/package.json']
+          missing = [r for r in required if not any(n == r or n.endswith('/' + r) for n in names)]
+          if missing:
+              print('missing entries:', missing)
+              sys.exit(1)
+          print('zip entries ok:', len(names))
+      - name: Install NSIS
+        run: choco install nsis -y --no-progress
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $makensis = '${env:ProgramFiles(x86)}\NSIS\makensis.exe'
+          if (-not (Test-Path $makensis)) { throw 'makensis not found' }
+          python scripts/build-windows-installer.py --makensis $makensis
+      - name: Detect signing certificate
+        id: cert
+        shell: pwsh
+        env:
+          PFX_B64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+        run: |
+          if ($env:PFX_B64) { 'has=true' >> $env:GITHUB_OUTPUT } else { 'has=false' >> $env:GITHUB_OUTPUT }
+      - name: Sign installer
+        if: steps.cert.outputs.has == 'true'
+        shell: pwsh
+        env:
+          PFX_B64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $version = (Get-Content package.json | ConvertFrom-Json).version
+          $installer = "release\OpenAccio-Setup-$version-x64.exe"
+          $pfxPath = Join-Path $pwd 'openaccio-cert.pfx'
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:PFX_B64))
+          $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $signtool) { throw 'signtool.exe not found' }
+          $env:WINDOWS_CERT_PFX = $pfxPath
+          $env:SIGNTOOL = $signtool
+          node scripts/sign-windows.mjs $installer
+          & $signtool verify /pa /all $installer
+          Remove-Item $pfxPath -Force
+      - name: Silent install and uninstall
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json | ConvertFrom-Json).version
+          $installer = Resolve-Path "release\OpenAccio-Setup-$version-x64.exe"
+          Start-Process -FilePath $installer -ArgumentList '/S' -Wait
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\OpenAccio'
+          $exe = Join-Path $dir 'OpenAccio.exe'
+          if (-not (Test-Path $exe)) { throw 'OpenAccio.exe was not installed' }
+          $uninstaller = Join-Path $dir 'Uninstall.exe'
+          if (-not (Test-Path $uninstaller)) { throw 'Uninstall.exe is missing' }
+          Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait
+          Start-Sleep -Seconds 2
+          if (Test-Path $dir) { throw 'install directory still exists after uninstall' }
+          Write-Host 'silent install/uninstall ok'
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: openaccio-windows
+          path: |
+            release/OpenAccio-*-windows-x64.zip
+            release/OpenAccio-Setup-*-x64.exe
+            release/*.sha256

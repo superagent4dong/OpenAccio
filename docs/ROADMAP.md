@@ -12,19 +12,22 @@
 | **v0.3.0** | 多会话并发（每会话独立 DSH 进程）+ MCP 配置页（stdio / streamable-http 写入 profile）+ 阿里国际站连接器（OAuth、加密 token 自动刷新、商品/订单/类目只读、图片上传、schema.get + add.draft、写操作确认与审计） | 已发布 |
 | **v0.4.0** | 自动更新（GitHub Releases + SHA-256 校验）+ 资料库双向读写（冲突/重试）+ 发布运营闭环（Schema 表单、草稿箱、确认发布/更新、批量队列、审核同步、看板与日报）+ MCP 连接测试与 sbroenne/CursorTouch 预设 + 上游检查脚本与 Action + 按授权清单适配阿里 API | 已发布 |
 | **v0.5.0** | 真实店铺链路（OAuth 修复、token 刷新、商品/类目/Schema、图片上传、草稿、订单）+ Schema 字段表单/草稿差异 + 队列失败聚合与重试 + 团队/群聊/任务板/记忆 + 技能与连接器市场 + NSIS 安装器 + 自动更新备份回滚 + 安全审计/兼容性矩阵 | 已发布（Windows 真机待验；安装器未签名） |
+| **v0.6.0** | Accio Work OAuth PKCE 登录 + token 加密存储/刷新/userinfo + 本地网关 seller tools；图片 SSE 生成（gemini-3-pro-image / gemini-3.1-flash-image / gpt-image-2）+ 视频异步提交/查询（Veo 3.1 Fast / HappyHorse / gemini-omni-flash-preview）；模板库与素材库；生成→选择→上传图片银行→回填 scImages→草稿；Windows CI + 可选签名；文档 | 已发布（真实 Accio 登录/媒体/网关未验证；Windows 真机与签名待验） |
 
 ## 下一步版本
 
-### v0.5.1 — Windows 真机验收与代码签名
+### v0.6.1 — 真实 Accio 链路与 Windows 真机验收
 
 - 在 Windows 10/11 x64 上跑 `npm test`、桌面端启动、首次运行时安装、连接器真实授权；
-- 验证 NSIS 安装/卸载、自动更新备份/替换/回滚；
-- 接入代码签名证书，签名 `OpenAccio.exe` 与安装器；
+- 完成真实 Accio Work 登录（滑块验证码需人工），验证图片/视频接口真实返回与错误分支；
+- 运行 Accio Work 后验证本地网关 seller tools 列出/调用（替代或补充阿里 OpenAPI）；
+- 验证 NSIS 安装/卸载、自动更新备份/替换/回滚；GitHub Actions windows-latest 走通；
+- 接入代码签名证书，签名安装器（以及包内 OpenAccio.exe），`signtool verify` 通过；
 - 验证 sbroenne / CursorTouch MCP。
 
-**验收**：Windows 真机完成“安装 → 授权 → 草稿 → 更新 → 卸载”全链路，安装器签名校验通过。
+**验收**：Windows 真机完成“安装 → 授权 → 草稿 → 更新 → 卸载”全链路，安装器签名校验通过；真实媒体生成成功落盘。
 
-### v0.6.0 — 数据同步与自动化
+### v0.7.0 — 数据同步与自动化
 
 - 商品/订单/库存定时同步到本地，支持离线查询；
 - 自动任务执行：`openaccio tick` / 桌面调度调用 DSH 任务；
@@ -33,18 +36,12 @@
 
 **验收**：断网可查最近一次同步数据；定时任务按计划运行并落盘报告。
 
-### v0.7.0 — 消息渠道与团队执行
+### v0.8.0 — 消息渠道与团队执行
 
 - 微信 / 钉钉 / 飞书 / Telegram / Discord 通知与任务接收；
 - 会话内 @ 专家、团队任务分发与汇总、审批卡片；
 - 关键事件推送到 IM（审核驳回、订单变化、任务完成）；
 - 多 Agent 实际执行：把团队名册/任务板与 DSH `agent-team`/`subagent` 打通。
-
-### v0.8.0 — 设计与媒体
-
-- 接入图片/视频生成（Listing 主图、详情页、短视频脚本）；
-- 模板库、素材管理、批量生成；
-- 与上架流程打通（生成 → 选择 → 上传图片银行 → 发布）。
 
 ### v0.9.0 — 插件/技能生态与更多连接器
 
