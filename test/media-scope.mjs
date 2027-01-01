@@ -1,0 +1,25 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createRequire } from "node:module";
+const require = createRequire(import.meta.url);
+const media = require("../gui/lib/media.js");
+const ws = fs.mkdtempSync(path.join(os.tmpdir(), "openaccio-media-scope-"));
+const png = "data:image/png;base64," + Buffer.from("fakepng").toString("base64");
+const a1 = await media.saveAsset(ws, { base64: png, mimeType: "image/png", kind: "image", sessionId: "s1" });
+const a2 = await media.saveAsset(ws, { base64: png, mimeType: "image/png", kind: "image", sessionId: "s2" });
+const a3 = await media.saveAsset(ws, { base64: png, mimeType: "image/png", kind: "image" });
+assert.equal(media.listAssets(ws).length, 3);
+const s1 = media.listAssets(ws, { sessionId: "s1" });
+assert.equal(s1.length, 1);
+assert.equal(s1[0].name, a1.name);
+assert.equal(s1[0].sessionId, "s1");
+const s2 = media.listAssets(ws, { sessionId: "s2" });
+assert.equal(s2.length, 1);
+assert.equal(s2[0].name, a2.name);
+assert.equal(media.listAssets(ws, { sessionId: "s3" }).length, 0);
+// 未标记会话的旧素材在按会话过滤时不显示（仍保留在磁盘上，listAssets 无 sessionId 时可见）
+assert.ok(media.listAssets(ws).some((a) => a.name === a3.name));
+assert.equal(fs.existsSync(path.join(ws, ".openaccio", "media-index.json")), true);
+console.log("media scope tests passed");

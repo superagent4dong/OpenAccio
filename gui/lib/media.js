@@ -14,15 +14,20 @@ function mediaDir(workspace) { return path.join(workspace, ".openaccio", "media"
 function templateFile(workspace) { return path.join(workspace, ".openaccio", "media-templates.json"); }
 function loadTemplates(workspace) { const data = core.readJson(templateFile(workspace), { templates: DEFAULT_TEMPLATES }); return Array.isArray(data.templates) && data.templates.length ? data.templates : DEFAULT_TEMPLATES; }
 function saveTemplates(workspace, templates) { core.writeJson(templateFile(workspace), { templates }); return templates; }
-function listAssets(workspace) {
+function indexFile(workspace) { return path.join(workspace, ".openaccio", "media-index.json"); }
+function loadIndex(workspace) { const data = core.readJson(indexFile(workspace), {}); return data && typeof data === "object" && !Array.isArray(data) ? data : {}; }
+function saveIndex(workspace, index) { core.writeJson(indexFile(workspace), index); return index; }
+function tagAsset(workspace, name, patch = {}) { const index = loadIndex(workspace); index[name] = { ...(index[name] || {}), ...patch }; saveIndex(workspace, index); }
+function listAssets(workspace, options = {}) {
   const dir = mediaDir(workspace); if (!fs.existsSync(dir)) return [];
-  return fs.readdirSync(dir).filter((name) => /\.(png|jpe?g|webp|gif|mp4|webm)$/i.test(name)).map((name) => { const file = path.join(dir, name); const st = fs.statSync(file); return { name, path: file, size: st.size, mtimeMs: st.mtimeMs, kind: /\.(png|jpe?g|webp|gif)$/i.test(name) ? "image" : "video" }; }).sort((a, b) => b.mtimeMs - a.mtimeMs);
+  const index = loadIndex(workspace); const sessionId = options && options.sessionId ? String(options.sessionId) : "";
+  return fs.readdirSync(dir).filter((name) => /\.(png|jpe?g|webp|gif|mp4|webm)$/i.test(name)).map((name) => { const file = path.join(dir, name); const st = fs.statSync(file); const entry = index[name] || {}; return { name, path: file, size: st.size, mtimeMs: st.mtimeMs, kind: /\.(png|jpe?g|webp|gif)$/i.test(name) ? "image" : "video", sessionId: String(entry.sessionId || "") }; }).filter((a) => !sessionId || a.sessionId === sessionId).sort((a, b) => b.mtimeMs - a.mtimeMs);
 }
 
 function extensionFor(mimeType, fallback = ".png") {
   if (/jpeg|jpg/i.test(mimeType || "")) return ".jpg"; if (/webp/i.test(mimeType || "")) return ".webp"; if (/gif/i.test(mimeType || "")) return ".gif"; if (/mp4/i.test(mimeType || "")) return ".mp4"; if (/webm/i.test(mimeType || "")) return ".webm"; return fallback;
 }
-async function saveAsset(workspace, { url, base64, mimeType, fileName, kind = "image" } = {}) {
+async function saveAsset(workspace, { url, base64, mimeType, fileName, kind = "image", sessionId = "" } = {}) {
   const dir = mediaDir(workspace); fs.mkdirSync(dir, { recursive: true });
   let buffer; let ext = extensionFor(mimeType, kind === "video" ? ".mp4" : ".png");
   if (base64) { buffer = Buffer.from(base64.replace(/^data:[^;]+;base64,/, ""), "base64"); }
@@ -33,7 +38,8 @@ async function saveAsset(workspace, { url, base64, mimeType, fileName, kind = "i
   const safe = String(fileName || `media-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`).replace(/[^A-Za-z0-9._-]+/g, "_");
   const name = /\.(png|jpe?g|webp|gif|mp4|webm)$/i.test(safe) ? safe : safe + ext;
   const file = path.join(dir, name); fs.writeFileSync(file, buffer);
-  return { name, path: file, size: buffer.length, kind, mimeType, url: url || "" };
+  tagAsset(workspace, name, { sessionId: String(sessionId || ""), kind, createdAt: new Date().toISOString() });
+  return { name, path: file, size: buffer.length, kind, mimeType, url: url || "", sessionId: String(sessionId || "") };
 }
 
 function fillPrompt(template, facts = {}) {
@@ -42,4 +48,4 @@ function fillPrompt(template, facts = {}) {
   return text;
 }
 
-module.exports = { DEFAULT_TEMPLATES, mediaDir, templateFile, loadTemplates, saveTemplates, listAssets, saveAsset, fillPrompt, extensionFor };
+module.exports = { DEFAULT_TEMPLATES, mediaDir, templateFile, loadTemplates, saveTemplates, listAssets, saveAsset, fillPrompt, extensionFor, indexFile, loadIndex, saveIndex, tagAsset };

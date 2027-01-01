@@ -30,6 +30,7 @@ OpenAccio 复刻了 accio work 的产品骨架——多 Agent 团队、技能、
 | [docs/feature-comparison.md](docs/feature-comparison.md) | 与 accio work 的功能对照、当前差异与未实现项 |
 | [docs/REA-accio-work.md](docs/REA-accio-work.md) | accio work v0.44.2 逆向分析 |
 | [docs/download-record.md](docs/download-record.md) | 下载来源、版本、哈希与运行环境 |
+| [docs/RELEASE-v0.7.3.md](docs/RELEASE-v0.7.3.md) | v0.7.3 发布说明（参考图生图修复 / 素材按会话隔离 / 生成张数 1–4） |
 | [docs/RELEASE-v0.7.2.md](docs/RELEASE-v0.7.2.md) | v0.7.2 发布说明（修复更新时黑窗/等待循环、状态文件、回滚校验） |
 | [docs/RELEASE-v0.7.1.md](docs/RELEASE-v0.7.1.md) | v0.7.1 发布说明（更新横幅右上角 / 左下角 Accio 登录 / 上传参考图生成新图） |
 | [docs/RELEASE-v0.7.0.md](docs/RELEASE-v0.7.0.md) | v0.7.0 发布说明（更新修复 / 会话删除记忆 / 远程市场 / MCP 绑定白名单 / Shopify / 消息渠道与团队派发） |
@@ -52,7 +53,7 @@ OpenAccio 复刻了 accio work 的产品骨架——多 Agent 团队、技能、
 
 ## 下载桌面版（Windows，推荐）
 
-1. 到 [Releases](../../releases) 下载 **`OpenAccio-0.7.2-windows-x64.zip`**（便携包）并解压；或下载 **`OpenAccio-Setup-0.7.2-x64.exe`** 安装器（未签名，SmartScreen 可能提示）。
+1. 到 [Releases](../../releases) 下载 **`OpenAccio-0.7.3-windows-x64.zip`**（便携包）并解压；或下载 **`OpenAccio-Setup-0.7.3-x64.exe`** 安装器（未签名，SmartScreen 可能提示）。
 2. 双击 **`OpenAccio.exe`**（安装器会自动创建快捷方式）。
 3. 首次启动会出现设置页：填写 **DeepSeek API Key** → 确认工作目录 → 点击 **「一键安装运行时」**（需联网，下载 DSH 依赖约 800MB，通常 1-3 分钟）。
 4. 安装完成后即可在界面里派活；所有数据保存在工作目录的 `.openaccio/`。
@@ -207,6 +208,7 @@ OpenAccio/
 
 ## 验证记录
 
+- **v0.7.3 新增**：修复参考图生图 `TypeError: terminated`（参考图上传/本地编辑是 Accio Work 本地网关接口，改为本地网关上传 CDN → 云端编辑 → 本地网关回退，分步报错与重试）；素材库按当前会话过滤（media-index.json）；生成张数 1–4 张；新增 media-scope 测试与本地网关图片接口测试。**真实 Accio 图片编辑未验证。**
 - **v0.7.2 新增**：修复更新时弹出黑色终端窗口（`detached`+`windowsHide` 失效）→ 改用 `wscript` 隐藏启动器；等待循环改用 `ping`；xcopy 失败回滚并记录原因；增加 `update-status.txt` 与下次启动显示上次更新结果/日志；主进程改用 `app.exit(0)`。**Windows 真机更新仍未验证。**
 - **v0.7.1 新增**：更新横幅移到右上角悬浮卡片；左下角显示 Accio Work 登录状态（未登录点击直接登录，已登录点击进连接器页），消息/设置图标可用；设计页支持上传参考图（PNG/JPEG/WebP ≤18MB）+ 提示词生成新图（Accio CDN 上传 + 图片编辑 SSE）；`test/accio.mjs` 增加上传/编辑请求断言；预览 CDP 验证通过。**真实 Accio 图片编辑未验证；Windows 真机待验。**
 - **v0.7.0 新增**：修复更新找不到旧路径（ASCII/环境变量/运行期路径 + 回滚）；会话删除并提取重点写 MEMORY.md（修 tags 解析与 chatCancel 参数转发）；远程技能/插件市场；MCP 按 Agent profile 绑定 + stdio 白名单代理；Shopify/WooCommerce 客户端与密钥加密；Telegram/Discord/飞书/钉钉/企微渠道与团队自动派发；`npm test` 新增 sessions/connectors/market-remote/mcp-policy/channels；预览 CDP 验证上述 UI；**Windows 真机更新安装、真实店铺/渠道/模型派发未验证**。
@@ -261,7 +263,8 @@ OpenAccio/
 - **v0.7.0** 更新修复、会话删除记忆、远程市场、MCP 绑定白名单、Shopify/WooCommerce、消息渠道、团队自动派发（已发布；真实平台/渠道/派发与 Windows 真机待验）
 - **v0.7.1** 更新横幅右上角、左下角 Accio 登录、参考图生成新图（已发布）
 - **v0.7.2** 修复更新黑窗/等待循环、状态文件与回滚校验（已发布）
-- **v0.7.3** Windows 真机验收（安装 → 授权 → 草稿 → 更新 → 卸载）+ 代码签名（缺证书/真机）
+- **v0.7.3** 参考图生图修复、素材库按会话隔离、生成张数 1–4（已发布）
+- **v0.7.4** Windows 真机验收（安装 → 授权 → 草稿 → 更新 → 卸载）+ 代码签名（缺证书/真机）
 - **v0.8.0** 数据同步与自动化（商品/订单定时同步、离线查询、多店铺、日报）
 - **v0.9.0** 插件/技能生态、更多平台连接器
 - **v1.0.0** 稳定版（代码签名、安装器真机验收、安全审计）

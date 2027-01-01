@@ -99,13 +99,7 @@ const base = "http://127.0.0.1:" + server.address().port;
   assert.equal(img.url, "https://cdn.example/gen.png");
   assert.equal(img.actualModel, "gemini-3-pro-image");
   const imgCall = calls.find((c) => c.url === "/api/media/image/generate/stream");
-  const uploaded = await accio.uploadImageDataUri({ accessToken: "AT-1", dataUri: "data:image/png;base64,AAAA", utdid: "utd-1", gatewayBase: base });
-  assert.equal(uploaded.url, "https://cdn.example/ref.png");
-  const upCall = calls.find((c) => c.url === "/api/image/cdn/upload");
-  assert.equal(upCall.body.data_uri, "data:image/png;base64,AAAA");
-  assert.equal(upCall.body.accessToken, "AT-1");
-  await assert.rejects(accio.uploadImageDataUri({ accessToken: "AT-1", dataUri: "not-a-data-uri", gatewayBase: base }), /data:image/);
-  const edited = await accio.editImage({ accessToken: "AT-1", prompt: "make it blue", referenceImages: [{ url: uploaded.url }], modelCode: "gemini-3-pro-image", aspectRatio: "1:1", utdid: "utd-1", gatewayBase: base });
+  const edited = await accio.editImage({ accessToken: "AT-1", prompt: "make it blue", referenceImages: [{ url: "https://cdn.example/ref.png" }], modelCode: "gemini-3-pro-image", aspectRatio: "1:1", utdid: "utd-1", gatewayBase: base });
   assert.equal(edited.url, "https://cdn.example/edit.png");
   const editCall = calls.find((c) => c.url === "/api/media/image/edit/stream");
   assert.equal(editCall.body.operation, "IMAGE_EDIT");
@@ -136,6 +130,7 @@ const base = "http://127.0.0.1:" + server.address().port;
   const found = gateway.findGateway({ home, env: {} });
   assert.equal(found.password, "pw");
   assert.equal(found.accountName, "acct1");
+  const gwEdit = { body: null };
   const st = gateway.status({ home, env: {} });
   assert.equal(st.available, true);
   assert.deepEqual(st.alibabaAccounts, ["Demo Store"]);
@@ -146,6 +141,8 @@ const base = "http://127.0.0.1:" + server.address().port;
     res.writeHead(200, { "Content-Type": "application/json" });
     if (req.url === "/mcp/proxy/tools") { res.end(JSON.stringify({ tools: [{ name: "alibaba_product_list", description: "list products", inputSchema: { type: "object" } }], status: { ok: true } })); return; }
     if (req.url === "/mcp/proxy") { const b = raw ? JSON.parse(raw) : {}; res.end(JSON.stringify({ content: [{ type: "text", text: JSON.stringify({ ok: true, echo: b.name, args: b.arguments }) }] })); return; }
+    if (req.url === "/api/image/cdn/upload") { const b = raw ? JSON.parse(raw) : {}; assert.ok(String(b.data_uri || "").startsWith("data:image/png;base64,")); res.end(JSON.stringify({ url: "https://cdn.example/ref-gw.png" })); return; }
+    if (req.url === "/api/image/edit") { const b = raw ? JSON.parse(raw) : {}; gwEdit.body = b; res.end(JSON.stringify({ success: true, image: "https://cdn.example/edit-local.png" })); return; }
     res.end(JSON.stringify({}));
   });
   await new Promise((r) => gwServer.listen(0, "127.0.0.1", r));
@@ -159,6 +156,14 @@ const base = "http://127.0.0.1:" + server.address().port;
   assert.deepEqual(result.args, { page: 1 });
   await assert.rejects(gateway.callTool(info, {}), /缺少工具名/);
   await assert.rejects(gateway.listTools({ ...info, password: "wrong" }), /HTTP 401/);
+  const gwUp = await gateway.uploadCdnImage(info, "data:image/png;base64,AAAA");
+  assert.equal(gwUp.url, "https://cdn.example/ref-gw.png");
+  const gwEd = await gateway.editImage(info, { prompt: "make it blue", referenceImageUrl: gwUp.url, aspectRatio: "1:1" });
+  assert.equal(gwEd.url, "https://cdn.example/edit-local.png");
+  assert.deepEqual(gwEdit.body.reference_images, ["https://cdn.example/ref-gw.png"]);
+  assert.equal(gwEdit.body.prompt, "make it blue");
+  assert.equal(gwEdit.body.aspect_ratio, "1:1");
+  await assert.rejects(gateway.uploadCdnImage(info, "not-a-data-uri"), /data:image/);
   assert.equal(gateway.findGateway({ home: path.join(home, "missing"), env: {} }), null);
   gwServer.close();
 }

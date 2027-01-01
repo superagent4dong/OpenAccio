@@ -703,10 +703,19 @@ ipcMain.handle("accio:gateway-call", async (_event, args = {}) => { const info =
 function withMediaFileUrl(asset) { return { ...asset, fileUrl: pathToFileURL(asset.path).href }; }
 ipcMain.handle("accio:media-generate", async (_event, args = {}) => {
   const ws = workspaceDir(); const cfg = loadAccioWork(); const token = await ensureAccioToken();
-  const res = await accio.generateImage({ accessToken: token.accessToken, prompt: args.prompt, modelCode: args.modelCode, aspectRatio: args.aspectRatio, resolution: args.resolution, size: args.size, utdid: cfg.utdid });
-  const asset = await media.saveAsset(ws, { url: res.url, base64: res.base64, mimeType: res.mimeType, fileName: args.outputName, kind: "image" });
-  ops.appendAudit(ws, "accio.work.image.generate", { model: res.actualModel, file: asset.name });
-  return { ok: true, asset: withMediaFileUrl(asset), model: res.actualModel, requestedModel: res.requestedModel, fallbackApplied: res.fallbackApplied };
+  const count = Math.min(Math.max(Number(args.count) || 1, 1), 4);
+  const sessionId = String(args.sessionId || "");
+  const assets = []; const errors = []; let model = ""; let requestedModel = ""; let fallbackApplied = false;
+  for (let i = 0; i < count; i += 1) {
+    try {
+      const res = await accio.generateImage({ accessToken: token.accessToken, prompt: args.prompt, modelCode: args.modelCode, aspectRatio: args.aspectRatio, resolution: args.resolution, size: args.size, utdid: cfg.utdid });
+      const asset = await media.saveAsset(ws, { url: res.url, base64: res.base64, mimeType: res.mimeType, fileName: count === 1 ? args.outputName : undefined, kind: "image", sessionId });
+      assets.push(withMediaFileUrl(asset)); model = res.actualModel || model; requestedModel = res.requestedModel || requestedModel; fallbackApplied = res.fallbackApplied === true || fallbackApplied;
+      ops.appendAudit(ws, "accio.work.image.generate", { model: res.actualModel, file: asset.name, sessionId });
+    } catch (error) { errors.push(String(error && error.message ? error.message : error)); }
+  }
+  if (!assets.length) throw new Error(errors[0] || "图片生成失败");
+  return { ok: true, assets, asset: assets[0], model, requestedModel, fallbackApplied, errors };
 });
 ipcMain.handle("accio:media-edit", async (_event, args = {}) => {
   const ws = workspaceDir(); const cfg = loadAccioWork(); const token = await ensureAccioToken();
@@ -714,13 +723,35 @@ ipcMain.handle("accio:media-edit", async (_event, args = {}) => {
   if (!/^data:image\/(png|jpe?g|webp);base64,/i.test(dataUri)) throw new Error("请先上传 PNG/JPEG/WebP 参考图");
   if (dataUri.length > 26 * 1024 * 1024) throw new Error("参考图过大（约 18MB 上限）");
   const prompt = String(args.prompt || "").trim(); if (!prompt) throw new Error("请填写生成提示词");
+  const count = Math.min(Math.max(Number(args.count) || 1, 1), 4);
+  const sessionId = String(args.sessionId || "");
   const mime = (dataUri.match(/^data:(image\/[a-z+]+);base64/i) || [])[1] || "image/png";
-  const source = await media.saveAsset(ws, { base64: dataUri, mimeType: mime, fileName: "ref-" + Date.now(), kind: "image" });
-  const uploaded = await accio.uploadImageDataUri({ accessToken: token.accessToken, dataUri, utdid: cfg.utdid });
-  const res = await accio.editImage({ accessToken: token.accessToken, prompt, referenceImages: [{ url: uploaded.url }], modelCode: args.modelCode, aspectRatio: args.aspectRatio, resolution: args.resolution, size: args.size, utdid: cfg.utdid });
-  const asset = await media.saveAsset(ws, { url: res.url, base64: res.base64, mimeType: res.mimeType, fileName: args.outputName, kind: "image" });
-  ops.appendAudit(ws, "accio.work.image.edit", { model: args.modelCode || "", file: asset.name });
-  return { ok: true, asset: withMediaFileUrl(asset), source: withMediaFileUrl(source), model: res.actualModel || args.modelCode || "", uploadedUrl: uploaded.url };
+  const source = await media.saveAsset(ws, { base64: dataUri, mimeType: mime, fileName: "ref-" + Date.now(), kind: "image", sessionId });
+  // 参考图上传 /api/image/cdn/upload 与本地图片编辑 /api/image/edit 都属于 Accio Work 本地网关（默认 127.0.0.1:4097，Basic Auth），不是云端接口。
+  const gw = accioGateway.findGateway();
+  if (!gw) throw new Error("参考图生成需要本机 Accio Work 正在运行并已登录（参考图需通过 Accio 本地网关上传到 CDN）。请启动 Accio Work 后重试，或改用“生成图片”（文生图）。");
+  let uploaded;
+  try { uploaded = await accioGateway.uploadCdnImage(gw, dataUri); }
+  catch (error) { throw new Error("参考图上传到 Accio CDN 失败（本地网关 " + gw.url + "）：" + String(error && error.message ? error.message : error)); }
+  const assets = []; const errors = []; let model = ""; let via = "cloud"; let useLocal = false;
+  for (let i = 0; i < count; i += 1) {
+    let res = null; let lastErr = "";
+    if (!useLocal) {
+      try { res = await accio.editImage({ accessToken: token.accessToken, prompt, referenceImages: [{ url: uploaded.url }], modelCode: args.modelCode, aspectRatio: args.aspectRatio, resolution: args.resolution, size: args.size, utdid: cfg.utdid }); }
+      catch (cloudError) { lastErr = "云端：" + String(cloudError && cloudError.message ? cloudError.message : cloudError); useLocal = true; }
+    }
+    if (!res) {
+      try { const local = await accioGateway.editImage(gw, { prompt, referenceImageUrl: uploaded.url, aspectRatio: args.aspectRatio, resolution: args.resolution }); res = { url: local.url, mimeType: local.mimeType || "image/png", actualModel: args.modelCode || "" }; via = "local-gateway"; }
+      catch (localError) { errors.push((lastErr ? lastErr + "；" : "") + "本地网关：" + String(localError && localError.message ? localError.message : localError)); continue; }
+    }
+    try {
+      const asset = await media.saveAsset(ws, { url: res.url, base64: res.base64, mimeType: res.mimeType, fileName: count === 1 ? args.outputName : undefined, kind: "image", sessionId });
+      assets.push(withMediaFileUrl(asset)); model = res.actualModel || args.modelCode || model;
+      ops.appendAudit(ws, "accio.work.image.edit", { model: res.actualModel || args.modelCode || "", file: asset.name, sessionId, via });
+    } catch (error) { errors.push("保存结果失败：" + String(error && error.message ? error.message : error)); }
+  }
+  if (!assets.length) throw new Error("图片编辑失败：" + (errors[0] || "未知错误"));
+  return { ok: true, assets, asset: assets[0], source: withMediaFileUrl(source), model, uploadedUrl: uploaded.url, via, errors };
 });
 ipcMain.handle("accio:media-video-generate", async (_event, args = {}) => {
   const ws = workspaceDir(); const cfg = loadAccioWork(); const token = await ensureAccioToken();
@@ -734,11 +765,11 @@ ipcMain.handle("accio:media-video-query", async (_event, args = {}) => {
   const cfg = loadAccioWork(); const token = await ensureAccioToken(); const ws = workspaceDir();
   const data = await accio.queryVideo({ accessToken: token.accessToken, taskId: args.taskId, utdid: cfg.utdid });
   let asset = null; const url = findVideoUrl(data);
-  if (url && videoSucceeded(data)) { asset = await media.saveAsset(ws, { url, fileName: `video-${String(args.taskId || Date.now()).slice(0, 40)}`, kind: "video" }); }
+  if (url && videoSucceeded(data)) { asset = await media.saveAsset(ws, { url, fileName: `video-${String(args.taskId || Date.now()).slice(0, 40)}`, kind: "video", sessionId: String(args.sessionId || "") }); }
   return { ok: true, data, asset: asset ? withMediaFileUrl(asset) : null };
 });
 ipcMain.handle("accio:media-video-models", async () => { const cfg = loadAccioWork(); const token = await ensureAccioToken(); const data = await accio.videoModels({ accessToken: token.accessToken, utdid: cfg.utdid }); return { ok: true, models: data }; });
-ipcMain.handle("media:assets", () => media.listAssets(workspaceDir()).map(withMediaFileUrl));
+ipcMain.handle("media:assets", (_event, payload = {}) => media.listAssets(workspaceDir(), { sessionId: String((payload && payload.sessionId) || "") }).map(withMediaFileUrl));
 ipcMain.handle("media:templates", () => media.loadTemplates(workspaceDir()));
 ipcMain.handle("media:save-templates", (_event, templates) => media.saveTemplates(workspaceDir(), Array.isArray(templates) ? templates : []));
 ipcMain.handle("alibaba:upload-image", async (_event, args = {}) => {
