@@ -1,6 +1,6 @@
 {
   "name": "openaccio",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "OpenAccio — open-source Windows AI business team for e-commerce sellers (Accio Work reimplementation) with a desktop UI on DeepSeek Harness.",
   "type": "module",
   "license": "MIT",

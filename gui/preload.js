@@ -49,6 +49,7 @@ contextBridge.exposeInMainWorld("openaccio", {
   accioGatewayTools: () => ipcRenderer.invoke("accio:gateway-tools"),
   accioGatewayCall: (args) => ipcRenderer.invoke("accio:gateway-call", args),
   accioMediaGenerate: (args) => ipcRenderer.invoke("accio:media-generate", args),
+  accioMediaEdit: (args) => ipcRenderer.invoke("accio:media-edit", args),
   accioVideoGenerate: (args) => ipcRenderer.invoke("accio:media-video-generate", args),
   accioVideoQuery: (args) => ipcRenderer.invoke("accio:media-video-query", args),
   accioVideoModels: () => ipcRenderer.invoke("accio:media-video-models"),

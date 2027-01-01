@@ -150,7 +150,7 @@
     team: { members: [], messages: [], tasks: [], memory: [], stats: {}, goal: "", dispatchLog: [], chatText: "", taskDraft: { title: "", assignee: "lead", priority: "p2", description: "" }, memberDraft: { name: "", role: "", description: "" }, memoryText: "", memoryTags: "", memoryResults: [], error: "", notice: "", loaded: false },
     market: { skills: [], mcp: [], connectors: [], error: "", notice: "", testResults: {}, loaded: false, remoteUrl: "", remoteIndex: null, remoteInstalled: { skills: {}, plugins: {} }, remoteLoading: false },
     accioWork: { status: null, pending: false, error: "", notice: "", loginUrl: "", gatewayTools: [], gatewayToolName: "", gatewayArgs: "{}", gatewayResult: "", gatewayBusy: false },
-    media: { tab: "image", catId: "", prompt: "", model: "gemini-3-pro-image", aspectRatio: "1:1", resolution: "2K", duration: 8, ratio: "16:9", videoResolution: "720P", videoModel: "veo-3.1-fast-generate-001", templates: [], assets: [], selected: [], uploaded: {}, busy: false, videoTaskId: "", videoStatus: "", error: "", notice: "", facts: { product: "", scene: "", feature: "" }, templateId: "" },
+    media: { tab: "image", catId: "", ref: null, prompt: "", model: "gemini-3-pro-image", aspectRatio: "1:1", resolution: "2K", duration: 8, ratio: "16:9", videoResolution: "720P", videoModel: "veo-3.1-fast-generate-001", templates: [], assets: [], selected: [], uploaded: {}, busy: false, videoTaskId: "", videoStatus: "", error: "", notice: "", facts: { product: "", scene: "", feature: "" }, templateId: "" },
     update: { info: null, downloaded: false, downloading: false, progress: 0, error: "" },
     confirm: null,
     mcpStatus: {},
@@ -225,6 +225,7 @@
     const sessions = [...state.sessions].sort((a, b) => Date.parse(b.updatedAt || 0) - Date.parse(a.updatedAt || 0));
     const list = state.showAllSessions ? sessions : sessions.slice(0, 5);
     const automations = (state.workspaceInfo.automations || []).slice(0, 3);
+    const aw = state.accioWork.status || {}; const au = aw.user || {}; const accioName = au.name || au.accioId || au.id || "";
     return '<aside class="sidebar">' +
       '<div class="brand-row"><div class="brand-logo">' + icon("sparkle", 17) + '</div><div class="brand-name">OpenAccio</div><div class="brand-spacer"></div><button class="icon-btn" data-action="open-settings" title="设置">' + icon("settings", 16) + '</button></div>' +
       '<div class="nav">' + NAV.map((item) => {
@@ -240,13 +241,13 @@
         (state.sessionNotice ? '<div class="session-notice">' + esc(state.sessionNotice) + '</div>' : "") +
         (sessions.length > 5 ? '<button class="expand-link" data-action="toggle-sessions">' + (state.showAllSessions ? "收起" : "展开") + '</button>' : "") +
       '</div>' +
-      '<div class="user-card"><div class="user-avatar">O</div><div class="user-meta"><div class="user-name">本地用户</div><div class="user-sub">本地工作区 · 所有者</div></div><div class="user-icons"><span title="通知">' + icon("message", 15) + '</span><span title="设置">' + icon("settings", 15) + '</span></div></div>' +
+      '<div class="user-card"><button class="user-avatar user-account-btn" data-action="account-accio" title="Accio Work 账号">' + (aw.loggedIn ? "A" : "O") + '</button><button class="user-meta user-account-btn" data-action="account-accio" title="Accio Work 账号"><div class="user-name">' + esc(aw.loggedIn ? (accioName || "Accio Work") : "未登录 Accio Work") + '</div><div class="user-sub">' + (aw.loggedIn ? "Accio Work 已登录 · 点击查看" : "点击登录 Accio Work") + '</div></button><div class="user-icons"><button class="icon-btn" data-action="nav" data-view="channels" title="消息渠道">' + icon("message", 15) + '</button><button class="icon-btn" data-action="open-settings" title="设置">' + icon("settings", 15) + '</button></div></div>' +
       '</aside>';
   }
 
   function topbarHtml() {
     return '<div class="topbar">' +
-      '<button class="top-chip" data-action="open-settings" title="累计 tokens">' + icon("gift", 15) + '<span>' + formatNumber(state.config.totalTokens) + '</span></button>' +
+      '<button class="top-chip" data-action="open-settings" title="累计 Token 用量（所有会话累计，本地保存）">' + icon("gift", 15) + '<span>' + formatNumber(state.config.totalTokens) + '</span></button>' +
       '<div class="win-controls">' +
         '<button class="win-btn" data-action="minimize" title="最小化">' + icon("minimize", 14) + '</button>' +
         '<button class="win-btn" data-action="maximize" title="最大化">' + icon("maximize", 13) + '</button>' +
@@ -445,6 +446,8 @@
           '<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:10px"><input data-field="media.catId" value="' + esc(m.catId || "") + '" placeholder="类目 cat_id（回填 Schema 用，可留空沿用运营页）" style="width:300px" /><select data-field="media.templateId" style="width:260px"><option value="">选择模板</option>' + templateOptions + '</select><button class="btn small" data-action="media-apply-template">应用模板</button><button class="btn small" data-action="media-save-template">保存当前为模板</button></div>' +
           '<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px"><input class="grow" data-field="media.facts.product" value="' + esc(m.facts.product) + '" placeholder="产品名称/型号（模板变量 {product}）" /><input class="grow" data-field="media.facts.scene" value="' + esc(m.facts.scene) + '" placeholder="场景（{scene}）" /><input class="grow" data-field="media.facts.feature" value="' + esc(m.facts.feature) + '" placeholder="卖点/细节（{feature}）" /></div>' +
           '<div class="field" style="margin-top:8px"><label>生成 Prompt</label><textarea data-field="media.prompt" rows="4" placeholder="描述商品、背景、光线、构图；不要编造认证、销量或价格">' + esc(m.prompt) + '</textarea></div>' +
+          (m.tab === "image" ? '<div class="card" style="margin-top:8px;background:#fbfcfa"><div class="row" style="gap:8px;flex-wrap:wrap"><div class="grow"><b style="font-size:12px">参考图（可选）</b><div class="hint">上传一张图片，按上面的提示词在它基础上生成新图（Accio 图片编辑，需要 Accio Work 登录）。仅支持 PNG/JPEG/WebP，≤18MB。</div></div><input type="file" accept="image/png,image/jpeg,image/webp" data-media-ref="1" /></div>' + (m.ref ? '<div class="row" style="gap:8px;margin-top:8px;align-items:flex-start"><img src="' + esc(m.ref.dataUri) + '" alt="" style="width:96px;height:96px;object-fit:cover;border-radius:8px" /><div class="grow"><div class="hint">已选参考图：' + esc(m.ref.name) + '（' + Math.round((m.ref.size || 0) / 1024) + ' KB）</div><div class="row" style="gap:6px;margin-top:6px"><button class="btn small primary" data-action="media-edit-generate"' + (m.busy ? " disabled" : "") + '>' + (m.busy ? "生成中…" : "基于参考图生成新图") + '</button><button class="btn small" data-action="media-clear-ref">清除参考图</button></div></div></div>' : "") + '</div>' : "") +
+
           (m.tab === "image" ? imageControls : videoControls) +
           (m.tab === "video" && m.videoTaskId ? '<div class="row" style="margin-top:8px;gap:8px"><span class="hint">任务：' + esc(m.videoTaskId) + (m.videoStatus ? " · " + esc(m.videoStatus) : "") + '</span><button class="btn small" data-action="media-video-query">查询视频</button></div>' : "") +
         '</div>' +
@@ -706,7 +709,7 @@
 
   function render() {
     const appRoot = document.getElementById("app");
-    appRoot.innerHTML = sidebarHtml() + '<main class="main">' + topbarHtml() + '<div class="content" id="content">' + updateBannerHtml() + viewHtml() + '</div></main>';
+    appRoot.innerHTML = sidebarHtml() + '<main class="main">' + topbarHtml() + '<div class="content" id="content">' + viewHtml() + '</div></main>' + updateBannerHtml();
     const modalRoot = document.getElementById("modal-root");
     modalRoot.innerHTML = state.modal === "mcp" ? mcpModalHtml() : state.modal === "alibaba" ? alibabaModalHtml() : state.modal === "confirm" ? confirmModalHtml() : state.modal ? settingsModalHtml() : "";
     const ta = document.querySelector(".composer textarea");
@@ -1468,6 +1471,13 @@
       } catch (error) { state.mcpNotice = "保存失败：" + String(error && error.message ? error.message : error); }
       render(); return;
     }
+    if (action === "account-accio") {
+      const loggedIn = Boolean((state.accioWork.status || {}).loggedIn);
+      if (loggedIn) { await setView("connectors"); return; }
+      try { state.accioWork.pending = true; state.accioWork.error = ""; state.accioWork.notice = "正在打开 Accio 登录页…"; const res = await api.accioLogin(); state.accioWork.loginUrl = (res && res.loginUrl) || ""; state.accioWork.notice = "浏览器已打开 Accio 登录页，请完成登录"; }
+      catch (error) { state.accioWork.pending = false; state.accioWork.error = "启动 Accio 登录失败：" + String(error && error.message ? error.message : error); }
+      render(); return;
+    }
     if (action === "accio-status") { await loadAccioWorkStatus(); render(); return; }
     if (action === "accio-login") {
       try { state.accioWork.pending = true; state.accioWork.error = ""; state.accioWork.notice = "正在打开 Accio 登录页…"; const res = await api.accioLogin(); state.accioWork.loginUrl = (res && res.loginUrl) || ""; state.accioWork.notice = "浏览器已打开 Accio 登录页，请完成登录"; }
@@ -1512,6 +1522,20 @@
       catch (error) { state.media.error = "图片生成失败：" + String(error && error.message ? error.message : error); }
       state.media.busy = false; render(); return;
     }
+    if (action === "media-edit-generate") {
+      if (!(state.accioWork.status || {}).loggedIn) { state.media.error = "请先登录 Accio Work（左下角或连接器页）"; render(); return; }
+      if (!state.media.ref || !state.media.ref.dataUri) { state.media.error = "请先选择参考图"; render(); return; }
+      const p = String(state.media.prompt || "").trim(); if (!p) { state.media.error = "请填写生成提示词"; render(); return; }
+      state.media.busy = true; state.media.error = ""; state.media.notice = "正在上传参考图并生成…"; render();
+      try {
+        const res = await api.accioMediaEdit({ prompt: p, modelCode: state.media.model, aspectRatio: state.media.aspectRatio, resolution: state.media.resolution, dataUri: state.media.ref.dataUri });
+        if (res && res.source) state.media.assets.unshift(res.source);
+        if (res && res.asset) state.media.assets.unshift(res.asset);
+        state.media.notice = "已基于参考图生成新图" + (res && res.model ? "（" + res.model + "）" : "");
+      } catch (error) { state.media.error = "参考图生成失败：" + String(error && error.message ? error.message : error); }
+      state.media.busy = false; render(); return;
+    }
+    if (action === "media-clear-ref") { state.media.ref = null; state.media.notice = "已清除参考图"; render(); return; }
     if (action === "media-video-generate") {
       if (!(state.accioWork.status || {}).loggedIn) { state.media.error = "请先在连接器页登录 Accio Work"; render(); return; }
       const p = String(state.media.prompt || "").trim(); if (!p) { state.media.error = "请填写生成 Prompt"; render(); return; }
@@ -1660,6 +1684,17 @@
   });
   document.addEventListener("change", function (event) {
     const t = event.target;
+    if (t.dataset && t.dataset.mediaRef) {
+      const file = t.files && t.files[0];
+      if (!file) return;
+      if (!/^image\/(png|jpeg|webp)$/.test(file.type)) { state.media.error = "只支持 PNG/JPEG/WebP 图片"; render(); return; }
+      if (file.size > 18 * 1024 * 1024) { state.media.error = "图片过大，请选择 18MB 以内的图片"; render(); return; }
+      const reader = new FileReader();
+      reader.onload = function () { state.media.ref = { name: file.name, size: file.size, dataUri: String(reader.result || "") }; state.media.error = ""; state.media.notice = "已选择参考图：" + file.name; render(); };
+      reader.onerror = function () { state.media.error = "读取图片失败"; render(); };
+      reader.readAsDataURL(file);
+      return;
+    }
     if (updateSchemaFromInput(t)) return;
     if (t.dataset && t.dataset.field === "permission") state.config.permission = t.value;
     if (t.dataset && t.dataset.field && t.dataset.field.indexOf("team.") === 0) { setDeep(state.team, t.dataset.field.slice(5).split("."), t.value); return; }
@@ -1698,6 +1733,7 @@
     }
     if (!state.config.apiKey || !state.runtime.ready) { state.modal = "setup"; }
     render();
+    loadAccioWorkStatus().then(function () { render(); }).catch(function () {});
     checkUpdate(true).then(function () { if (state.update.info) render(); }).catch(function () {});
     setInterval(function () { checkUpdate(true).then(function () { if (state.update.info) render(); }).catch(function () {}); }, 6 * 60 * 60 * 1000);
   }
@@ -1818,6 +1854,7 @@
       accioGatewayTools: async () => ({ gateway: mockAccio.gateway, tools: [] }),
       accioGatewayCall: async (args) => ({ ok: true, preview: true, name: args.name, arguments: args.arguments }),
       accioMediaGenerate: async (args) => { const svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"640\" height=\"640\"><rect width=\"100%\" height=\"100%\" fill=\"#eef5ff\"/><text x=\"50%\" y=\"48%\" text-anchor=\"middle\" font-size=\"28\" fill=\"#2f5d8a\">OpenAccio preview</text><text x=\"50%\" y=\"56%\" text-anchor=\"middle\" font-size=\"18\" fill=\"#6b7c8f\">" + String(args.modelCode || "image") + "</text></svg>"; const asset = { name: "preview-" + Date.now() + ".svg", path: "", fileUrl: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg), kind: "image", size: svg.length }; mockMedia.assets.unshift(asset); return { ok: true, asset: asset, model: args.modelCode }; },
+      accioMediaEdit: async (args) => { const svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"640\" height=\"640\"><rect width=\"100%\" height=\"100%\" fill=\"#eef5ff\"/><text x=\"50%\" y=\"45%\" text-anchor=\"middle\" font-size=\"26\" fill=\"#2f5d8a\">OpenAccio edit preview</text><text x=\"50%\" y=\"55%\" text-anchor=\"middle\" font-size=\"16\" fill=\"#6b7c8f\">" + String((args && args.prompt) || "").slice(0, 24).replace(/[<>&]/g, " ") + "</text></svg>"; const asset = { name: "edited-" + Date.now() + ".svg", path: "", fileUrl: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg), kind: "image", size: svg.length }; const source = { name: "ref-preview.png", path: "", fileUrl: (args && args.dataUri) || "", kind: "image", size: 1024 }; return { ok: true, asset: asset, source: source, model: (args && args.modelCode) || "gemini-3-pro-image" }; },
       accioVideoGenerate: async () => ({ ok: true, taskId: "preview-video-task" }),
       accioVideoQuery: async () => ({ ok: true, data: { status: "FAILED", message: "预览模式不执行视频生成" }, asset: null }),
       accioVideoModels: async () => ({ ok: true, models: [] }),

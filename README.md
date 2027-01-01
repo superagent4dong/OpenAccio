@@ -30,6 +30,7 @@ OpenAccio 复刻了 accio work 的产品骨架——多 Agent 团队、技能、
 | [docs/feature-comparison.md](docs/feature-comparison.md) | 与 accio work 的功能对照、当前差异与未实现项 |
 | [docs/REA-accio-work.md](docs/REA-accio-work.md) | accio work v0.44.2 逆向分析 |
 | [docs/download-record.md](docs/download-record.md) | 下载来源、版本、哈希与运行环境 |
+| [docs/RELEASE-v0.7.1.md](docs/RELEASE-v0.7.1.md) | v0.7.1 发布说明（更新横幅右上角 / 左下角 Accio 登录 / 上传参考图生成新图） |
 | [docs/RELEASE-v0.7.0.md](docs/RELEASE-v0.7.0.md) | v0.7.0 发布说明（更新修复 / 会话删除记忆 / 远程市场 / MCP 绑定白名单 / Shopify / 消息渠道与团队派发） |
 | [docs/RELEASE-v0.6.0.md](docs/RELEASE-v0.6.0.md) | v0.6.0 发布说明（Accio Work 登录 / 媒体生成 / 模板 / 上传闭环 / Windows CI） |
 | [docs/RELEASE-v0.5.0.md](docs/RELEASE-v0.5.0.md) | v0.5.0 发布说明（真实店铺链路 / Schema 表单 / 团队 / 市场 / 安装器） |
@@ -50,7 +51,7 @@ OpenAccio 复刻了 accio work 的产品骨架——多 Agent 团队、技能、
 
 ## 下载桌面版（Windows，推荐）
 
-1. 到 [Releases](../../releases) 下载 **`OpenAccio-0.7.0-windows-x64.zip`**（便携包）并解压；或下载 **`OpenAccio-Setup-0.7.0-x64.exe`** 安装器（未签名，SmartScreen 可能提示）。
+1. 到 [Releases](../../releases) 下载 **`OpenAccio-0.7.1-windows-x64.zip`**（便携包）并解压；或下载 **`OpenAccio-Setup-0.7.1-x64.exe`** 安装器（未签名，SmartScreen 可能提示）。
 2. 双击 **`OpenAccio.exe`**（安装器会自动创建快捷方式）。
 3. 首次启动会出现设置页：填写 **DeepSeek API Key** → 确认工作目录 → 点击 **「一键安装运行时」**（需联网，下载 DSH 依赖约 800MB，通常 1-3 分钟）。
 4. 安装完成后即可在界面里派活；所有数据保存在工作目录的 `.openaccio/`。
@@ -205,6 +206,7 @@ OpenAccio/
 
 ## 验证记录
 
+- **v0.7.1 新增**：更新横幅移到右上角悬浮卡片；左下角显示 Accio Work 登录状态（未登录点击直接登录，已登录点击进连接器页），消息/设置图标可用；设计页支持上传参考图（PNG/JPEG/WebP ≤18MB）+ 提示词生成新图（Accio CDN 上传 + 图片编辑 SSE）；`test/accio.mjs` 增加上传/编辑请求断言；预览 CDP 验证通过。**真实 Accio 图片编辑未验证；Windows 真机待验。**
 - **v0.7.0 新增**：修复更新找不到旧路径（ASCII/环境变量/运行期路径 + 回滚）；会话删除并提取重点写 MEMORY.md（修 tags 解析与 chatCancel 参数转发）；远程技能/插件市场；MCP 按 Agent profile 绑定 + stdio 白名单代理；Shopify/WooCommerce 客户端与密钥加密；Telegram/Discord/飞书/钉钉/企微渠道与团队自动派发；`npm test` 新增 sessions/connectors/market-remote/mcp-policy/channels；预览 CDP 验证上述 UI；**Windows 真机更新安装、真实店铺/渠道/模型派发未验证**。
 - **v0.6.0 新增**：Accio Work OAuth PKCE 登录 + token 加密存储/刷新 + userinfo；Accio 本地网关 seller tools 列出/调用；图片 SSE 生成与视频异步提交/查询、模板库与素材库；生成→选择→上传图片银行→scImages→Schema XML→草稿链路；`npm test` 新增 `test/accio.mjs`；预览模式 CDP 全链路通过。**真实 Accio token 未取得，媒体生成未真实验证；本地网关未在 Accio Work 运行时验证。**
 - **v0.5.0 新增**：真实店铺链路全通（OAuth 修复、token 刷新、137 商品、Schema 49 字段、图片上传、草稿 `product_id=1602075661489`、订单 1021 笔）；`npm test` 新增 `test/schema.mjs` 与 `test/team.mjs`；渲染层 CDP 验证团队任务、技能安装、Schema 字段表单与价格阶梯；NSIS 安装器构建；真实返回差异与安全审计/兼容性矩阵见 docs。
@@ -255,7 +257,8 @@ OpenAccio/
 - **v0.5.0** 真实店铺链路、Schema 字段表单、团队/市场、NSIS 安装器（已发布）
 - **v0.6.0** Accio Work 登录、图片/视频生成、模板库、上传与 Schema 闭环、Windows CI（已发布；真实媒体/网关与 Windows 真机待验）
 - **v0.7.0** 更新修复、会话删除记忆、远程市场、MCP 绑定白名单、Shopify/WooCommerce、消息渠道、团队自动派发（已发布；真实平台/渠道/派发与 Windows 真机待验）
-- **v0.7.1** Windows 真机验收（安装 → 授权 → 草稿 → 更新 → 卸载）+ 代码签名（缺证书/真机）
+- **v0.7.1** 更新横幅右上角、左下角 Accio 登录、参考图生成新图（已发布）
+- **v0.7.2** Windows 真机验收（安装 → 授权 → 草稿 → 更新 → 卸载）+ 代码签名（缺证书/真机）
 - **v0.8.0** 数据同步与自动化（商品/订单定时同步、离线查询、多店铺、日报）
 - **v0.9.0** 插件/技能生态、更多平台连接器
 - **v1.0.0** 稳定版（代码签名、安装器真机验收、安全审计）

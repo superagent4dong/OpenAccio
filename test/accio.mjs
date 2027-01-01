@@ -72,6 +72,8 @@ const server = http.createServer(async (req, res) => {
   if (req.url === "/api/auth/refresh_token") { send(200, { success: true, data: { accessToken: "AT-2", refreshToken: "RT-2", expiresAt: 1900000000123 } }); return; }
   if (req.url === "/api/auth/userinfo") { send(200, { success: true, data: { id: "u1", name: "Demo" } }); return; }
   if (req.url === "/api/media/image/generate/stream") { send(200, "event: result\ndata: {\"data\":{\"url\":\"https://cdn.example/gen.png\",\"mimeType\":\"image/png\",\"actualModel\":\"gemini-3-pro-image\"}}\n\n", "text/event-stream"); return; }
+  if (req.url === "/api/image/cdn/upload") { send(200, { success: true, data: { url: "https://cdn.example/ref.png" } }); return; }
+  if (req.url === "/api/media/image/edit/stream") { send(200, "event: result\ndata: {\"data\":{\"url\":\"https://cdn.example/edit.png\",\"mimeType\":\"image/png\",\"actualModel\":\"gemini-3-pro-image\"}}\n\n", "text/event-stream"); return; }
   if (req.url === "/api/video/generate") { send(200, { success: true, data: { taskId: "task-1" } }); return; }
   if (req.url === "/api/video/query") { send(200, { success: true, data: { status: "SUCCEEDED", videoUrl: "https://cdn.example/v.mp4" } }); return; }
   if (req.url === "/api/video/models") { send(200, { success: true, data: [{ provider: "google-veo", modelId: "veo-3.1-fast-generate-001" }] }); return; }
@@ -97,6 +99,18 @@ const base = "http://127.0.0.1:" + server.address().port;
   assert.equal(img.url, "https://cdn.example/gen.png");
   assert.equal(img.actualModel, "gemini-3-pro-image");
   const imgCall = calls.find((c) => c.url === "/api/media/image/generate/stream");
+  const uploaded = await accio.uploadImageDataUri({ accessToken: "AT-1", dataUri: "data:image/png;base64,AAAA", utdid: "utd-1", gatewayBase: base });
+  assert.equal(uploaded.url, "https://cdn.example/ref.png");
+  const upCall = calls.find((c) => c.url === "/api/image/cdn/upload");
+  assert.equal(upCall.body.data_uri, "data:image/png;base64,AAAA");
+  assert.equal(upCall.body.accessToken, "AT-1");
+  await assert.rejects(accio.uploadImageDataUri({ accessToken: "AT-1", dataUri: "not-a-data-uri", gatewayBase: base }), /data:image/);
+  const edited = await accio.editImage({ accessToken: "AT-1", prompt: "make it blue", referenceImages: [{ url: uploaded.url }], modelCode: "gemini-3-pro-image", aspectRatio: "1:1", utdid: "utd-1", gatewayBase: base });
+  assert.equal(edited.url, "https://cdn.example/edit.png");
+  const editCall = calls.find((c) => c.url === "/api/media/image/edit/stream");
+  assert.equal(editCall.body.operation, "IMAGE_EDIT");
+  assert.deepEqual(editCall.body.referenceImages, [{ url: "https://cdn.example/ref.png" }]);
+  assert.equal(editCall.body.prompt, "make it blue");
   assert.equal(imgCall.headers["content-type"].includes("json"), true);
   assert.equal(imgCall.headers["accept"], "text/event-stream");
   const vid = await accio.generateVideo({ accessToken: "AT-1", modelCode: "veo-3.1-fast-generate-001", prompt: "p", duration: 8, utdid: "utd-1", gatewayBase: base });

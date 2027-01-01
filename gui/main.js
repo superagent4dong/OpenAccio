@@ -678,6 +678,20 @@ ipcMain.handle("accio:media-generate", async (_event, args = {}) => {
   ops.appendAudit(ws, "accio.work.image.generate", { model: res.actualModel, file: asset.name });
   return { ok: true, asset: withMediaFileUrl(asset), model: res.actualModel, requestedModel: res.requestedModel, fallbackApplied: res.fallbackApplied };
 });
+ipcMain.handle("accio:media-edit", async (_event, args = {}) => {
+  const ws = workspaceDir(); const cfg = loadAccioWork(); const token = await ensureAccioToken();
+  const dataUri = String(args.dataUri || "");
+  if (!/^data:image\/(png|jpe?g|webp);base64,/i.test(dataUri)) throw new Error("请先上传 PNG/JPEG/WebP 参考图");
+  if (dataUri.length > 26 * 1024 * 1024) throw new Error("参考图过大（约 18MB 上限）");
+  const prompt = String(args.prompt || "").trim(); if (!prompt) throw new Error("请填写生成提示词");
+  const mime = (dataUri.match(/^data:(image\/[a-z+]+);base64/i) || [])[1] || "image/png";
+  const source = await media.saveAsset(ws, { base64: dataUri, mimeType: mime, fileName: "ref-" + Date.now(), kind: "image" });
+  const uploaded = await accio.uploadImageDataUri({ accessToken: token.accessToken, dataUri, utdid: cfg.utdid });
+  const res = await accio.editImage({ accessToken: token.accessToken, prompt, referenceImages: [{ url: uploaded.url }], modelCode: args.modelCode, aspectRatio: args.aspectRatio, resolution: args.resolution, size: args.size, utdid: cfg.utdid });
+  const asset = await media.saveAsset(ws, { url: res.url, base64: res.base64, mimeType: res.mimeType, fileName: args.outputName, kind: "image" });
+  ops.appendAudit(ws, "accio.work.image.edit", { model: args.modelCode || "", file: asset.name });
+  return { ok: true, asset: withMediaFileUrl(asset), source: withMediaFileUrl(source), model: res.actualModel || args.modelCode || "", uploadedUrl: uploaded.url };
+});
 ipcMain.handle("accio:media-video-generate", async (_event, args = {}) => {
   const ws = workspaceDir(); const cfg = loadAccioWork(); const token = await ensureAccioToken();
   const res = await accio.generateVideo({ accessToken: token.accessToken, modelCode: args.modelCode, mode: args.mode, prompt: args.prompt, imageUrl: args.imageUrl, imageUrls: args.imageUrls, duration: args.duration, ratio: args.ratio, resolution: args.resolution, outputName: args.outputName, utdid: cfg.utdid });
